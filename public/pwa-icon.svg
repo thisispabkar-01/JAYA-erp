@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="100%" height="100%">
+  <defs>
+    <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#4F46E5" />
+      <stop offset="50%" stop-color="#2563EB" />
+      <stop offset="100%" stop-color="#0F172A" />
+    </linearGradient>
+    <linearGradient id="gold" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#FCD34D" />
+      <stop offset="100%" stop-color="#F59E0B" />
+    </linearGradient>
+    <filter id="shadow" x="-10%" y="-10%" width="120%" height="120%">
+      <feDropShadow dx="0" dy="12" stdDeviation="16" flood-color="#000000" flood-opacity="0.35" />
+    </filter>
+  </defs>
+
+  <!-- Background Rounded Shield -->
+  <rect width="512" height="512" rx="112" fill="url(#bg)" />
+
+  <!-- Outer Ring Accent -->
+  <rect x="24" y="24" width="464" height="464" rx="92" fill="none" stroke="white" stroke-opacity="0.15" stroke-width="6" />
+
+  <g filter="url(#shadow)">
+    <!-- Graduation Cap Icon -->
+    <path d="M256 110 L410 185 L256 260 L102 185 Z" fill="#FFFFFF" />
+    <path d="M160 220 L160 295 C160 340 352 340 352 295 L352 220" fill="none" stroke="#FFFFFF" stroke-width="18" stroke-linecap="round" />
+    <!-- Tassel -->
+    <path d="M380 198 L380 280 L388 285 L372 285 L380 280" fill="url(#gold)" stroke="url(#gold)" stroke-width="6" />
+    <circle cx="380" cy="285" r="8" fill="url(#gold)" />
+  </g>
+
+  <!-- JEC Typography -->
+  <text x="256" y="390" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-weight="900" font-size="74" fill="#FFFFFF" letter-spacing="4">
+    JEC ERP
+  </text>
+
+  <!-- Subtitle -->
+  <text x="256" y="430" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-weight="700" font-size="22" fill="#93C5FD" letter-spacing="2">
+    DEPT OF CSE
+  </text>
+</svg>
+
