@@ -323,7 +323,7 @@ export const MarkAttendancePage: React.FC = () => {
       {/* Submit Bar */}
       <div className="erp-card p-4 flex flex-col sm:flex-row items-center justify-between gap-3">
         <p className="text-xs text-[#647068]">
-          Immutable snapshot for <strong>{activeClass?.name}</strong> · Period {selectedPeriod}
+          Attendance record for <strong>{activeClass?.name}</strong> · Period {selectedPeriod}
         </p>
         <button
           onClick={handleSubmit}

@@ -13,11 +13,24 @@ export const CcDashboardPage: React.FC = () => {
   const students = dbService.getStudents(targetClass.id);
   const report = dbService.getClassDailyReport(targetClass.id, today);
 
-  const avgRate = students.length > 0 ? 91 : 0;
+  const submittedSessions = consolidation.periodStatuses.filter(p => p.session);
+  const avgRate =
+    submittedSessions.length > 0
+      ? Math.round(
+          (submittedSessions.reduce(
+            (sum, p) => sum + ((p.session?.presentCount || 0) + (p.session?.odCount || 0)),
+            0
+          ) /
+            Math.max(
+              1,
+              submittedSessions.reduce((sum, p) => sum + (p.session?.totalStudents || 0), 0)
+            )) *
+            100
+        )
+      : 0;
 
   return (
     <div className="space-y-6 max-w-6xl mx-auto">
-      {/* Header matching 21-CC-class-overview.png */}
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
         <div>
           <h1 className="font-serif-display text-2xl sm:text-3xl font-bold text-[#1B2A23]">
@@ -36,11 +49,13 @@ export const CcDashboardPage: React.FC = () => {
         </button>
       </div>
 
-      {/* 3 Pastel Summary Cards + HOD status */}
+      {/* 4 Summary Cards */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
         <div className="p-4 rounded-2xl bg-[#DCF0E6] border border-[#C3E2D2]">
-          <p className="font-serif-display text-3xl font-bold text-[#1A5E48]">{avgRate}%</p>
-          <p className="text-xs font-semibold text-[#1A5E48] mt-1">Class avg</p>
+          <p className="font-serif-display text-3xl font-bold text-[#1A5E48]">
+            {submittedSessions.length > 0 ? `${avgRate}%` : '—'}
+          </p>
+          <p className="text-xs font-semibold text-[#1A5E48] mt-1">Today&apos;s average</p>
         </div>
 
         <div className="p-4 rounded-2xl bg-[#FAF0D4] border border-[#EBDAA8]">
@@ -131,11 +146,11 @@ export const CcDashboardPage: React.FC = () => {
         </div>
       </div>
 
-      {/* Student Roster Standing Preview (matching 21-CC-class-overview.png) */}
+      {/* Student Roster Preview (real records from dbService) */}
       <div className="erp-card p-5 space-y-3">
         <div className="flex items-center justify-between">
           <h3 className="font-serif-display text-base font-bold text-[#1B2A23]">
-            Class roster attendance standing
+            Class roster ({students.length} students)
           </h3>
           <button
             onClick={() => navigate('/cc/class-attendance')}
@@ -146,8 +161,9 @@ export const CcDashboardPage: React.FC = () => {
         </div>
 
         <div className="space-y-2.5">
-          {students.slice(0, 8).map((st, idx) => {
-            const pct = idx === 2 ? 72 : idx === 5 ? 68 : 88 + ((idx * 3) % 10);
+          {students.slice(0, 8).map(st => {
+            const stStats = dbService.getStudentAttendanceStats(st.id);
+            const pct = stStats.overallPercentage;
             const shortage = pct < 75;
             return (
               <div
@@ -170,10 +186,10 @@ export const CcDashboardPage: React.FC = () => {
                       className={`h-full rounded-full ${
                         shortage ? 'bg-[#9E2A2B]' : 'bg-[#1A5E48]'
                       }`}
-                      style={{ width: `${pct}%` }}
+                      style={{ width: `${Math.min(100, pct)}%` }}
                     />
                   </div>
-                  <span className="font-serif-display font-bold text-base text-[#1B2A23] w-12 text-right">
+                  <span className="font-serif-display font-bold text-base text-[#1B2A23] w-14 text-right">
                     {pct}%
                   </span>
                 </div>

@@ -60,7 +60,7 @@ export const SettingsPage: React.FC = () => {
 
             <div>
               <label className="block font-semibold text-gray-700 mb-1">
-                Authoritative Institutional Timezone
+                Institutional Timezone
               </label>
               <input
                 type="text"

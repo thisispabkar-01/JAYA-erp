@@ -4,13 +4,12 @@ import { useAuth } from '../../context/AuthContext';
 import { AlertCircle, CheckSquare, X, CheckCircle2 } from 'lucide-react';
 
 export const LoginPage: React.FC = () => {
-  const { login, quickLoginAs, isLoading } = useAuth();
+  const { login, isLoading } = useAuth();
   const navigate = useNavigate();
 
-  const [identifier, setIdentifier] = useState('HOD001');
-  const [password, setPassword] = useState('password123');
+  const [identifier, setIdentifier] = useState('');
+  const [password, setPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
-  const [activeTab, setActiveTab] = useState<'HOD' | 'STAFF' | 'STUDENT'>('HOD');
   const [modalMode, setModalMode] = useState<'NONE' | 'FORGOT' | 'ACCESS'>('NONE');
   const [modalSubmitted, setModalSubmitted] = useState(false);
 
@@ -18,15 +17,16 @@ export const LoginPage: React.FC = () => {
     e.preventDefault();
     setError(null);
     if (!identifier.trim()) {
-      setError('Please enter your Employee ID, Register Number, or Email.');
+      setError('Please enter your Staff ID, Register Number, or Email.');
       return;
     }
 
     const res = await login(identifier, password);
     if (res.success) {
-      if (identifier.toLowerCase().includes('hod')) {
+      const cleaned = identifier.trim().toLowerCase();
+      if (cleaned.includes('hod')) {
         navigate('/hod/dashboard');
-      } else if (identifier.toLowerCase().includes('staff') || identifier.includes('@college.edu')) {
+      } else if (cleaned.includes('staff') || cleaned.includes('@college.edu')) {
         navigate('/staff/dashboard');
       } else {
         navigate('/student/dashboard');
@@ -36,17 +36,9 @@ export const LoginPage: React.FC = () => {
     }
   };
 
-  const handleQuickLogin = (role: 'HOD' | 'STAFF' | 'CC' | 'STUDENT') => {
-    quickLoginAs(role);
-    if (role === 'HOD') navigate('/hod/dashboard');
-    else if (role === 'CC') navigate('/cc/dashboard');
-    else if (role === 'STAFF') navigate('/staff/dashboard');
-    else if (role === 'STUDENT') navigate('/student/dashboard');
-  };
-
   return (
     <div className="min-h-screen bg-[#FAF7F0] text-[#1B2A23] grid grid-cols-1 lg:grid-cols-2 w-full">
-      {/* LEFT CHALKBOARD PANEL (matches 26-Web-Login.png) */}
+      {/* LEFT CHALKBOARD PANEL */}
       <div className="bg-[#EFE9DC] p-6 sm:p-10 lg:p-14 flex items-center justify-center border-b lg:border-b-0 lg:border-r border-[#E2DAC7]">
         <div className="w-full max-w-lg">
           <div className="bg-[#15362B] rounded-lg border-[10px] border-[#7C502B] shadow-xl relative overflow-hidden">
@@ -55,7 +47,6 @@ export const LoginPage: React.FC = () => {
                 <h2 className="font-serif-display italic text-3xl sm:text-4xl font-semibold tracking-tight text-[#FAF6EC]">
                   Morning, staff room!
                 </h2>
-                {/* Golden chalk wave underline */}
                 <svg className="w-44 h-3 mt-1 text-[#E5A93C]" viewBox="0 0 180 12" fill="none">
                   <path
                     d="M2 7C20 2 38 11 58 6C78 1 96 10 116 5C136 1 154 9 178 4"
@@ -77,7 +68,7 @@ export const LoginPage: React.FC = () => {
                 </li>
                 <li className="flex items-start gap-3">
                   <CheckSquare className="w-5 h-5 mt-1 text-[#C9D6CE] flex-shrink-0" />
-                  <span>Consolidate period reports by class &amp; year</span>
+                  <span>Consolidate period registers by class &amp; year</span>
                 </li>
                 <li className="flex items-start gap-3">
                   <CheckSquare className="w-5 h-5 mt-1 text-[#C9D6CE] flex-shrink-0" />
@@ -92,7 +83,6 @@ export const LoginPage: React.FC = () => {
               </div>
             </div>
 
-            {/* Chalk tray & chalk sticks */}
             <div className="h-3 bg-[#653E1E] border-t border-[#8B5D36] px-6 flex items-center gap-3">
               <span className="w-7 h-1.5 rounded-full bg-[#F7F3E9] inline-block -mt-1.5" />
               <span className="w-9 h-1.5 rounded-full bg-[#C9BFA8] inline-block -mt-1.5" />
@@ -104,17 +94,21 @@ export const LoginPage: React.FC = () => {
       {/* RIGHT SIGN-IN PANEL */}
       <div className="flex flex-col justify-center px-6 py-10 sm:px-12 lg:px-20 bg-[#FAF7F0]">
         <div className="w-full max-w-md mx-auto space-y-6">
-          {/* Brand mark */}
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2.5">
-              <span className="w-3 h-3 rounded-full bg-[#E5A93C] inline-block" />
-              <span className="font-serif-display font-bold text-lg text-[#1B2A23]">
-                Campus ERP
+          {/* Official Jaya Engineering College Crest & Title */}
+          <div className="flex items-center gap-3.5">
+            <img
+              src="/jec-logo.jpg"
+              alt="Jaya Engineering College"
+              className="w-12 h-12 rounded-full object-contain bg-white border border-[#E5DFD0] p-0.5 flex-shrink-0"
+            />
+            <div>
+              <span className="font-serif-display font-bold text-lg text-[#1B2A23] block leading-tight">
+                Jaya Engineering College
+              </span>
+              <span className="text-xs text-[#647068]">
+                Attendance &amp; Academic Portal
               </span>
             </div>
-            <span className="text-[11px] font-semibold px-2.5 py-1 rounded-full bg-[#EFE9DC] text-[#5B6860] border border-[#E2DAC7]">
-              Jaya Engineering College
-            </span>
           </div>
 
           <div>
@@ -122,36 +116,8 @@ export const LoginPage: React.FC = () => {
               Welcome back.
             </h1>
             <p className="text-sm text-[#647068] mt-1">
-              Sign in to pick up where you left off.
+              Sign in with your Staff ID, Student Register Number, or email.
             </p>
-          </div>
-
-          {/* Role selector pills */}
-          <div className="flex items-center gap-2">
-            {(
-              [
-                { id: 'HOD', label: 'HOD / Admin', sample: 'HOD001' },
-                { id: 'STAFF', label: 'Faculty / CC', sample: 'STAFF001' },
-                { id: 'STUDENT', label: 'Student', sample: '110824104031' },
-              ] as const
-            ).map(tab => (
-              <button
-                key={tab.id}
-                type="button"
-                onClick={() => {
-                  setActiveTab(tab.id);
-                  setIdentifier(tab.sample);
-                  setError(null);
-                }}
-                className={`px-3.5 py-1.5 rounded-full text-xs font-semibold border transition ${
-                  activeTab === tab.id
-                    ? 'bg-[#15362B] text-white border-[#15362B]'
-                    : 'bg-white text-[#536159] border-[#DDD5C4] hover:bg-[#EFE9DC]'
-                }`}
-              >
-                {tab.label}
-              </button>
-            ))}
           </div>
 
           {error && (
@@ -164,22 +130,14 @@ export const LoginPage: React.FC = () => {
           <form onSubmit={handleSubmit} className="space-y-4">
             <div>
               <label className="block text-xs font-semibold text-[#1B2A23] mb-1.5">
-                {activeTab === 'STUDENT'
-                  ? 'Register number or email'
-                  : 'Employee ID or email'}
+                Staff ID, Register Number, or Email
               </label>
               <input
                 type="text"
                 required
                 value={identifier}
                 onChange={(e) => setIdentifier(e.target.value)}
-                placeholder={
-                  activeTab === 'STUDENT'
-                    ? 'e.g. 110824104031'
-                    : activeTab === 'HOD'
-                    ? 'e.g. HOD001'
-                    : 'e.g. STAFF001'
-                }
+                placeholder="e.g. HOD001, STAFF001, or 110824104031"
                 className="w-full px-3.5 py-2.5 text-sm bg-white border border-[#DCD4C1] rounded-xl text-[#1B2A23] placeholder:text-[#98A19B] focus:outline-none focus:border-[#1A5E48]"
               />
             </div>
@@ -196,7 +154,7 @@ export const LoginPage: React.FC = () => {
                 className="w-full px-3.5 py-2.5 text-sm bg-white border border-[#DCD4C1] rounded-xl text-[#1B2A23] placeholder:text-[#98A19B] focus:outline-none focus:border-[#1A5E48]"
               />
               <p className="mt-2 text-xs text-[#647068]">
-                Forgot it? It happens to everyone.{' '}
+                Forgot password?{' '}
                 <button
                   type="button"
                   onClick={() => {
@@ -233,47 +191,6 @@ export const LoginPage: React.FC = () => {
             </button>{' '}
             and your HOD will approve it.
           </p>
-
-          {/* Evaluation Quick Logins */}
-          <div className="pt-4 border-t border-[#E5DFD0]">
-            <p className="text-[10px] font-bold uppercase tracking-wider text-[#7A847D] mb-2.5">
-              Quick Portal Switch (Demo Personas)
-            </p>
-            <div className="grid grid-cols-2 gap-2 text-xs">
-              <button
-                type="button"
-                onClick={() => handleQuickLogin('HOD')}
-                className="p-2.5 rounded-xl bg-white border border-[#E5DFD0] hover:border-[#1A5E48] hover:bg-[#EFE9DC]/50 text-left transition"
-              >
-                <div className="font-bold text-[#1B2A23]">HOD Admin</div>
-                <div className="text-[11px] text-[#647068]">Dr. K. Ramesh</div>
-              </button>
-              <button
-                type="button"
-                onClick={() => handleQuickLogin('CC')}
-                className="p-2.5 rounded-xl bg-white border border-[#E5DFD0] hover:border-[#1A5E48] hover:bg-[#EFE9DC]/50 text-left transition"
-              >
-                <div className="font-bold text-[#1B2A23]">Class Coordinator</div>
-                <div className="text-[11px] text-[#647068]">Prof. Karthikeyan • III CSE A</div>
-              </button>
-              <button
-                type="button"
-                onClick={() => handleQuickLogin('STAFF')}
-                className="p-2.5 rounded-xl bg-white border border-[#E5DFD0] hover:border-[#1A5E48] hover:bg-[#EFE9DC]/50 text-left transition"
-              >
-                <div className="font-bold text-[#1B2A23]">Subject Faculty</div>
-                <div className="text-[11px] text-[#647068]">Dr. P. Priya</div>
-              </button>
-              <button
-                type="button"
-                onClick={() => handleQuickLogin('STUDENT')}
-                className="p-2.5 rounded-xl bg-white border border-[#E5DFD0] hover:border-[#1A5E48] hover:bg-[#EFE9DC]/50 text-left transition"
-              >
-                <div className="font-bold text-[#1B2A23]">Student Portal</div>
-                <div className="text-[11px] text-[#647068]">KARTHICK J • 110824104031</div>
-              </button>
-            </div>
-          </div>
         </div>
       </div>
 
@@ -301,7 +218,7 @@ export const LoginPage: React.FC = () => {
                   <p className="font-bold">Request submitted</p>
                   <p className="mt-0.5">
                     {modalMode === 'FORGOT'
-                      ? 'Password reset instructions have been routed to your Department HOD.'
+                      ? 'Password reset instructions have been sent to your Department HOD.'
                       : 'Your access request has been queued for HOD approval.'}
                   </p>
                 </div>
@@ -316,13 +233,13 @@ export const LoginPage: React.FC = () => {
               >
                 <p className="text-[#647068]">
                   {modalMode === 'FORGOT'
-                    ? 'Enter your Employee ID, Register Number, or institutional email.'
-                    : 'Enter your details and your HOD will approve your Campus ERP account.'}
+                    ? 'Enter your Staff ID, Register Number, or email.'
+                    : 'Enter your details and your HOD will approve your Jaya Engineering College account.'}
                 </p>
                 <input
                   type="text"
                   required
-                  placeholder={modalMode === 'FORGOT' ? 'Employee ID or email' : 'Full Name & Employee / Register No'}
+                  placeholder={modalMode === 'FORGOT' ? 'Staff ID, Register No, or email' : 'Full Name & Staff / Register No'}
                   className="w-full px-3.5 py-2.5 bg-white border border-[#DCD4C1] rounded-xl text-sm"
                 />
                 {modalMode === 'ACCESS' && (

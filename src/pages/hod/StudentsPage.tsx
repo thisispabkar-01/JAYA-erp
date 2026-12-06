@@ -9,7 +9,6 @@ import {
   CheckCircle2,
   AlertCircle,
   X,
-  Sparkles,
   ChevronLeft,
   ChevronRight,
 } from 'lucide-react';
@@ -664,9 +663,8 @@ export const StudentsPage: React.FC = () => {
 
               {liveMappingPreview && (
                 <div className="p-3.5 rounded-xl bg-[#DCF0E6] border border-[#BBDCCB] text-[#1A5E48] space-y-1">
-                  <div className="flex items-center gap-1.5 font-bold text-[11px]">
-                    <Sparkles className="w-3.5 h-3.5" />
-                    <span>Live auto-mapping preview</span>
+                  <div className="font-bold text-[11px]">
+                    Class mapping preview
                   </div>
                   <div className="grid grid-cols-3 gap-2 pt-1 text-[11px]">
                     <div>

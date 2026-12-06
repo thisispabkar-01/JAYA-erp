@@ -13,15 +13,12 @@ import {
   CheckSquare,
   Bell,
   LogOut,
-  ChevronDown,
   ShieldCheck,
   Award,
   Settings,
-  CheckCircle2,
   Layers,
   School,
   GraduationCap,
-  Compass,
   Menu,
   X,
   Download,
@@ -39,12 +36,11 @@ interface NavGroup {
 }
 
 export const AppLayout: React.FC = () => {
-  const { user, activeRole, switchActivePortal, logout, quickLoginAs } = useAuth();
+  const { user, activeRole, switchActivePortal, logout } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [showNotifMenu, setShowNotifMenu] = useState(false);
-  const [showRoleSwitcher, setShowRoleSwitcher] = useState(false);
 
   const notifications = user ? dbService.getNotifications(user.id) : [];
   const unreadCount = notifications.filter(n => !n.isRead).length;
@@ -178,15 +174,19 @@ export const AppLayout: React.FC = () => {
 
   const renderSidebarContent = (isMobile = false) => (
     <>
-      {/* Brand Header */}
-      <div className="px-5 pt-5 pb-4 flex items-center justify-between">
-        <div className="flex items-center gap-2.5 overflow-hidden">
-          <span className="w-2.5 h-2.5 rounded-full bg-[#E5A93C] flex-shrink-0" />
+      {/* Official Jaya Engineering College Crest & Title */}
+      <div className="px-4 pt-5 pb-4 flex items-center justify-between gap-2">
+        <div className="flex items-center gap-3 overflow-hidden">
+          <img
+            src="/jec-logo.jpg"
+            alt="Jaya Engineering College"
+            className="w-10 h-10 rounded-full object-contain bg-white p-0.5 flex-shrink-0 border border-[#2C5B4B]"
+          />
           <div className="overflow-hidden">
-            <h1 className="font-serif-display text-base font-bold text-[#FAF7F0] tracking-tight truncate">
-              Campus ERP
+            <h1 className="font-serif-display text-sm font-bold text-[#FAF7F0] tracking-tight leading-snug">
+              Jaya Engineering College
             </h1>
-            <p className="text-[10px] text-[#8FA99E] truncate">Jaya Engineering College</p>
+            <p className="text-[10px] text-[#8FA99E] truncate">Academic ERP</p>
           </div>
         </div>
         {isMobile && (
@@ -200,11 +200,11 @@ export const AppLayout: React.FC = () => {
         )}
       </div>
 
-      {/* Dual Duty Switcher for CC + Staff */}
+      {/* Dual Duty Switcher for Staff Members who are also Class Coordinators */}
       {user?.role === 'STAFF' && user?.isCC && (
         <div className="mx-3 mb-2 p-2.5 rounded-xl bg-[#102920] border border-[#234C3E]">
           <div className="text-[10px] font-bold text-[#8FA99E] uppercase tracking-wider mb-1.5 flex items-center justify-between">
-            <span>Dual Duty</span>
+            <span>Role Duty</span>
             <span className="px-1.5 py-0.5 rounded bg-[#1E4739] text-[#E5A93C] font-mono text-[9px]">
               III CSE A
             </span>
@@ -284,7 +284,7 @@ export const AppLayout: React.FC = () => {
         ))}
       </div>
 
-      {/* PWA Install Trigger */}
+      {/* Install App */}
       <div className="px-3 pb-2 pt-2 border-t border-[#22473A]">
         <button
           onClick={() => {
@@ -293,7 +293,7 @@ export const AppLayout: React.FC = () => {
               event.prompt();
             } else {
               alert(
-                'Campus ERP is PWA enabled! Use your browser Install icon or "Add to Home Screen".'
+                'Use your browser Install icon or "Add to Home Screen" to install Jaya Engineering College ERP.'
               );
             }
           }}
@@ -304,7 +304,7 @@ export const AppLayout: React.FC = () => {
             <span className="font-semibold text-[11px]">Install App</span>
           </div>
           <span className="px-1.5 py-0.5 rounded text-[9px] bg-[#1E4739] text-[#E5A93C] font-mono font-bold">
-            PWA
+            App
           </span>
         </button>
       </div>
@@ -381,92 +381,15 @@ export const AppLayout: React.FC = () => {
                 <span className="font-semibold text-[#1A5E48]">{getCollegeTodayDate()}</span>
               </div>
               <p className="text-xs font-semibold text-[#1B2A23] truncate">
-                <span className="sm:hidden font-bold text-[#15362B]">Campus ERP • JEC</span>
+                <span className="sm:hidden font-bold text-[#15362B]">Jaya Engineering College</span>
                 <span className="hidden sm:inline">
-                  Jaya Engineering College • Academic Year 2026–2027
+                  Jaya Engineering College · Academic Year 2026–2027
                 </span>
               </p>
             </div>
           </div>
 
           <div className="flex items-center gap-2 sm:gap-3 flex-shrink-0">
-            {/* Persona Switcher */}
-            <div className="relative">
-              <button
-                onClick={() => setShowRoleSwitcher(!showRoleSwitcher)}
-                className="flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-[#DCD4C1] text-xs font-semibold text-[#1B2A23] bg-white hover:bg-[#EFE9DC] transition"
-              >
-                <Compass className="w-3.5 h-3.5 text-[#1A5E48] flex-shrink-0" />
-                <span className="hidden sm:inline text-[#647068]">Role:</span>
-                <span className="text-[#1A5E48]">{activeRole}</span>
-                <ChevronDown className="w-3 h-3 text-[#647068]" />
-              </button>
-
-              {showRoleSwitcher && (
-                <div className="absolute right-0 mt-2 w-64 max-w-[calc(100vw-24px)] bg-white rounded-2xl shadow-xl border border-[#E5DFD0] py-2 z-50">
-                  <div className="px-3.5 py-1.5 text-[10px] font-bold text-[#7A847D] uppercase tracking-wider">
-                    Switch Active Persona
-                  </div>
-                  <button
-                    onClick={() => {
-                      quickLoginAs('HOD');
-                      navigate('/hod/dashboard');
-                      setShowRoleSwitcher(false);
-                    }}
-                    className="w-full text-left px-3.5 py-2 text-xs hover:bg-[#FAF7F0] flex items-center justify-between text-[#1B2A23]"
-                  >
-                    <div>
-                      <p className="font-semibold">Dr. K. Ramesh (HOD)</p>
-                      <p className="text-[10px] text-[#647068]">Department Admin</p>
-                    </div>
-                    {activeRole === 'HOD' && <CheckCircle2 className="w-4 h-4 text-[#1A5E48]" />}
-                  </button>
-                  <button
-                    onClick={() => {
-                      quickLoginAs('CC');
-                      navigate('/cc/dashboard');
-                      setShowRoleSwitcher(false);
-                    }}
-                    className="w-full text-left px-3.5 py-2 text-xs hover:bg-[#FAF7F0] flex items-center justify-between text-[#1B2A23]"
-                  >
-                    <div>
-                      <p className="font-semibold">Prof. S. Karthikeyan (CC)</p>
-                      <p className="text-[10px] text-[#647068]">Class Coordinator • III CSE A</p>
-                    </div>
-                    {activeRole === 'CC' && <CheckCircle2 className="w-4 h-4 text-[#1A5E48]" />}
-                  </button>
-                  <button
-                    onClick={() => {
-                      quickLoginAs('STAFF');
-                      navigate('/staff/dashboard');
-                      setShowRoleSwitcher(false);
-                    }}
-                    className="w-full text-left px-3.5 py-2 text-xs hover:bg-[#FAF7F0] flex items-center justify-between text-[#1B2A23]"
-                  >
-                    <div>
-                      <p className="font-semibold">Dr. P. Priya (Staff)</p>
-                      <p className="text-[10px] text-[#647068]">Subject Faculty</p>
-                    </div>
-                    {activeRole === 'STAFF' && <CheckCircle2 className="w-4 h-4 text-[#1A5E48]" />}
-                  </button>
-                  <button
-                    onClick={() => {
-                      quickLoginAs('STUDENT');
-                      navigate('/student/dashboard');
-                      setShowRoleSwitcher(false);
-                    }}
-                    className="w-full text-left px-3.5 py-2 text-xs hover:bg-[#FAF7F0] flex items-center justify-between text-[#1B2A23]"
-                  >
-                    <div>
-                      <p className="font-semibold">KARTHICK J (Student)</p>
-                      <p className="text-[10px] text-[#647068]">110824104031 • III CSE A</p>
-                    </div>
-                    {activeRole === 'STUDENT' && <CheckCircle2 className="w-4 h-4 text-[#1A5E48]" />}
-                  </button>
-                </div>
-              )}
-            </div>
-
             {/* Notification Bell */}
             <div className="relative">
               <button
@@ -529,7 +452,11 @@ export const AppLayout: React.FC = () => {
               )}
             </div>
 
-            {/* Circular Green Initials Badge (matches 33-Super-admin-Dashboard.png) */}
+            {/* Active User Badge */}
+            <div className="hidden sm:block text-right">
+              <p className="text-xs font-semibold text-[#1B2A23] leading-tight">{user?.name}</p>
+              <p className="text-[10px] text-[#647068]">{activeRole}</p>
+            </div>
             <div
               className="w-9 h-9 rounded-full bg-[#15362B] text-[#FAF7F0] flex items-center justify-center font-bold text-xs tracking-wide flex-shrink-0"
               title={`${user?.name} (${activeRole})`}

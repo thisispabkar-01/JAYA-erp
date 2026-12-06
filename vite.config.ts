@@ -16,11 +16,11 @@ export default defineConfig({
     VitePWA({
       registerType: 'autoUpdate',
       injectRegister: 'auto',
-      includeAssets: ['favicon.svg', 'pwa-icon.svg', 'apple-touch-icon.png', 'pwa-192x192.png', 'pwa-512x512.png'],
+      includeAssets: ['jec-logo.jpg', 'favicon.svg', 'pwa-icon.svg', 'apple-touch-icon.png', 'pwa-192x192.png', 'pwa-512x512.png'],
       manifest: {
-        name: 'Jaya Engineering College ERP',
+        name: 'Jaya Engineering College',
         short_name: 'JEC ERP',
-        description: 'JEC Department of CSE • College Attendance & Academic Management System',
+        description: 'Jaya Engineering College • Attendance & Academic Management System',
         theme_color: '#111827',
         background_color: '#F7F8FC',
         display: 'standalone',

@@ -20,7 +20,7 @@ export const StaffAttendanceHistoryPage: React.FC = () => {
           <span>My Attendance Submission Records</span>
         </h1>
         <p className="text-xs text-gray-500 mt-0.5">
-          Immutable period-wise attendance snapshots submitted to Class Coordinators.
+          Submitted period-wise attendance records sent to Class Coordinators.
         </p>
       </div>
 
