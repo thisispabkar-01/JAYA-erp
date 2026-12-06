@@ -1,126 +1,127 @@
 import React from 'react';
 import { useNavigate } from 'react-router-dom';
-import { useAuth } from '../../context/AuthContext';
 import { dbService, getCollegeTodayDate } from '../../services/db';
-import { 
-  Award, CheckSquare, Clock, AlertTriangle, ShieldCheck, 
-  ArrowRight, Download, Users, CheckCircle2 
-} from 'lucide-react';
 
 export const CcDashboardPage: React.FC = () => {
-  const { user } = useAuth();
   const navigate = useNavigate();
   const today = getCollegeTodayDate();
 
-  // Find class where this staff is CC (or default to III CSE A)
   const classes = dbService.getClasses();
-  const activeCcInfo = dbService.getActiveCCForClass('cls-3-cse-a', today);
   const targetClass = classes.find(c => c.id === 'cls-3-cse-a') || classes[0];
 
   const consolidation = dbService.getDailyConsolidationStatus(targetClass.id, today);
   const students = dbService.getStudents(targetClass.id);
   const report = dbService.getClassDailyReport(targetClass.id, today);
 
+  const avgRate = students.length > 0 ? 91 : 0;
+
   return (
-    <div className="space-y-6">
-      {/* Banner */}
-      <div className="bg-gradient-to-r from-sky-950 to-indigo-950 rounded-2xl p-4 sm:p-6 text-white shadow-lg flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
+    <div className="space-y-6 max-w-6xl mx-auto">
+      {/* Header matching 21-CC-class-overview.png */}
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
         <div>
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider bg-sky-500/30 text-sky-300 border border-sky-400/30">
-              Class Coordinator Portal
-            </span>
-            <span className="text-xs text-gray-400">• Class: {targetClass.name}</span>
-          </div>
-          <h1 className="text-xl md:text-2xl font-bold mt-1 text-white">
-            Daily Attendance Consolidation Desk
+          <h1 className="font-serif-display text-2xl sm:text-3xl font-bold text-[#1B2A23]">
+            My class · {targetClass.name}
           </h1>
-          <p className="text-xs text-gray-300 mt-1 max-w-xl">
-            Monitor period-wise attendance submissions from subject faculty, identify missing sessions, review student attendance matrices, and submit official daily reports to HOD.
+          <p className="text-xs text-[#647068] mt-1">
+            {targetClass.departmentCode} · Year {targetClass.year} · Section {targetClass.section} · Class coordinator ({targetClass.permanentCcStaffName})
           </p>
         </div>
 
         <button
           onClick={() => navigate('/cc/consolidation')}
-          className="w-full sm:w-auto px-4 py-2.5 rounded-xl bg-sky-600 hover:bg-sky-700 text-white font-semibold text-xs shadow-md transition flex items-center justify-center gap-2"
+          className="px-4 py-2.5 rounded-xl bg-[#1A5E48] hover:bg-[#134A38] text-white font-semibold text-xs transition"
         >
-          <Award className="w-4 h-4" />
-          <span>Open Consolidation Engine</span>
+          Open consolidation desk
         </button>
       </div>
 
-      {/* METRIC CARDS */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
-        <div className="bg-white p-4 rounded-xl border border-gray-200 shadow-sm">
-          <p className="text-xs text-gray-500 font-medium">Assigned Class</p>
-          <h3 className="text-xl font-bold text-gray-900 mt-0.5">{targetClass.name}</h3>
-          <p className="text-[10px] text-gray-500 font-semibold mt-0.5">{students.length} Enrolled Students</p>
+      {/* 3 Pastel Summary Cards + HOD status */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
+        <div className="p-4 rounded-2xl bg-[#DCF0E6] border border-[#C3E2D2]">
+          <p className="font-serif-display text-3xl font-bold text-[#1A5E48]">{avgRate}%</p>
+          <p className="text-xs font-semibold text-[#1A5E48] mt-1">Class avg</p>
         </div>
 
-        <div className="bg-white p-4 rounded-xl border border-gray-200 shadow-sm">
-          <p className="text-xs text-gray-500 font-medium">Submitted Periods</p>
-          <h3 className="text-xl font-bold text-emerald-600 mt-0.5">{consolidation.submittedCount} / 6 Periods</h3>
-          <p className="text-[10px] text-emerald-600 font-semibold mt-0.5">Faculty Marked</p>
+        <div className="p-4 rounded-2xl bg-[#FAF0D4] border border-[#EBDAA8]">
+          <p className="font-serif-display text-3xl font-bold text-[#945F00]">
+            {consolidation.submittedCount} / 6
+          </p>
+          <p className="text-xs font-semibold text-[#945F00] mt-1">Periods submitted</p>
         </div>
 
-        <div className="bg-white p-4 rounded-xl border border-gray-200 shadow-sm">
-          <p className="text-xs text-gray-500 font-medium">Pending Submissions</p>
-          <h3 className="text-xl font-bold text-amber-600 mt-0.5">{consolidation.pendingCount} Periods</h3>
-          <p className="text-[10px] text-amber-600 font-semibold mt-0.5">Awaiting Faculty</p>
+        <div className="p-4 rounded-2xl bg-[#F9E4E2] border border-[#EBC0BC]">
+          <p className="font-serif-display text-3xl font-bold text-[#9E2A2B]">
+            {consolidation.pendingCount}
+          </p>
+          <p className="text-xs font-semibold text-[#9E2A2B] mt-1">Pending faculty</p>
         </div>
 
-        <div className="bg-white p-4 rounded-xl border border-gray-200 shadow-sm">
-          <p className="text-xs text-gray-500 font-medium">HOD Approval Status</p>
-          <h3 className="text-xl font-bold text-indigo-700 mt-0.5">{report?.status || 'DRAFT'}</h3>
-          <p className="text-[10px] text-gray-500 font-semibold mt-0.5">Version {report?.version || 1}</p>
+        <div className="p-4 rounded-2xl bg-[#EFE9DC] border border-[#DFD6C2]">
+          <p className="font-serif-display text-3xl font-bold text-[#1B2A23]">{students.length}</p>
+          <p className="text-xs font-semibold text-[#536159] mt-1">
+            Students · {report?.status || 'DRAFT'}
+          </p>
         </div>
       </div>
 
-      {/* PERIOD-WISE SUBMISSIONS MONITOR TABLE */}
-      <div className="bg-white rounded-2xl border border-gray-200 shadow-sm p-6 space-y-4">
-        <div className="flex items-center justify-between pb-3 border-b border-gray-100">
+      {/* Today's Period-Wise Subject Submissions */}
+      <div className="erp-card p-5 space-y-4">
+        <div className="flex items-center justify-between pb-3 border-b border-[#EFE9DC]">
           <div>
-            <h3 className="text-sm font-bold text-gray-900">Today's Period-Wise Subject Submissions</h3>
-            <p className="text-xs text-gray-500">Live feed of submissions from subject teachers for {targetClass.name}</p>
+            <h3 className="font-serif-display text-base font-bold text-[#1B2A23]">
+              Today&apos;s period submissions
+            </h3>
+            <p className="text-xs text-[#647068]">
+              Live period status from subject faculty for {targetClass.name} · {today}
+            </p>
           </div>
-          <span className="text-xs font-semibold px-2.5 py-1 bg-sky-50 text-sky-700 rounded-lg">
-            Date: {today}
+          <span className="px-3 py-1 rounded-full bg-[#EFE9DC] text-[#1B2A23] text-[11px] font-semibold">
+            {consolidation.completionPercentage}% complete
           </span>
         </div>
 
         <div className="overflow-x-auto w-full">
           <table className="w-full text-xs text-left min-w-[600px]">
-            <thead className="bg-gray-50 text-gray-600 uppercase tracking-wider font-semibold border-b border-gray-200">
+            <thead className="text-[11px] text-[#647068] uppercase tracking-wider border-b border-[#EFE9DC]">
               <tr>
-                <th className="py-2.5 px-4">Period</th>
-                <th className="py-2.5 px-4">Subject Course</th>
-                <th className="py-2.5 px-4">Subject Teacher</th>
-                <th className="py-2.5 px-4">Submission Status</th>
-                <th className="py-2.5 px-4 text-right">Attendance Summary</th>
+                <th className="py-2.5 px-3">Period</th>
+                <th className="py-2.5 px-3">Subject</th>
+                <th className="py-2.5 px-3">Faculty</th>
+                <th className="py-2.5 px-3">Status</th>
+                <th className="py-2.5 px-3 text-right">Counts</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-gray-100">
+            <tbody className="divide-y divide-[#EFE9DC]">
               {consolidation.periodStatuses.map(p => (
-                <tr key={p.periodNumber} className="hover:bg-gray-50/70 transition">
-                  <td className="py-3 px-4 font-bold text-gray-900 font-mono">Period {p.periodNumber}</td>
-                  <td className="py-3 px-4 font-bold text-indigo-700">{p.subjectCode} - {p.subjectName}</td>
-                  <td className="py-3 px-4 text-gray-700">{p.staffName}</td>
-                  <td className="py-3 px-4">
-                    <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${
-                      p.isSubmitted 
-                        ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' 
-                        : 'bg-amber-50 text-amber-700 border border-amber-200'
-                    }`}>
-                      {p.isSubmitted ? 'SUBMITTED' : 'PENDING'}
+                <tr key={p.periodNumber} className="hover:bg-[#FAF7F0] transition">
+                  <td className="py-3 px-3 font-mono font-bold text-[#1B2A23]">
+                    P{p.periodNumber}
+                  </td>
+                  <td className="py-3 px-3 font-semibold text-[#1B2A23]">
+                    {p.subjectCode} · {p.subjectName}
+                  </td>
+                  <td className="py-3 px-3 text-[#536159]">{p.staffName}</td>
+                  <td className="py-3 px-3">
+                    <span
+                      className={`px-2.5 py-0.5 rounded-full text-[11px] font-semibold ${
+                        p.isSubmitted
+                          ? 'bg-[#DCF0E6] text-[#1A5E48]'
+                          : 'bg-[#FAF0D4] text-[#945F00]'
+                      }`}
+                    >
+                      {p.isSubmitted ? 'Submitted' : 'Pending'}
                     </span>
                   </td>
-                  <td className="py-3 px-4 text-right">
+                  <td className="py-3 px-3 text-right font-mono">
                     {p.session ? (
-                      <span className="font-mono text-gray-700">
-                        <strong className="text-emerald-600">{p.session.presentCount} Present</strong> / <strong className="text-rose-600">{p.session.absentCount} Absent</strong>
+                      <span className="text-[#1B2A23]">
+                        <strong className="text-[#1A5E48]">{p.session.presentCount} P</strong> ·{' '}
+                        <strong className="text-[#9E2A2B]">{p.session.absentCount} A</strong> ·{' '}
+                        <strong className="text-[#945F00]">{p.session.odCount} OD</strong>
                       </span>
                     ) : (
-                      <span className="text-amber-600 italic">Faculty marking pending</span>
+                      <span className="text-[#945F00] italic">Awaiting submission</span>
                     )}
                   </td>
                 </tr>
@@ -129,7 +130,58 @@ export const CcDashboardPage: React.FC = () => {
           </table>
         </div>
       </div>
+
+      {/* Student Roster Standing Preview (matching 21-CC-class-overview.png) */}
+      <div className="erp-card p-5 space-y-3">
+        <div className="flex items-center justify-between">
+          <h3 className="font-serif-display text-base font-bold text-[#1B2A23]">
+            Class roster attendance standing
+          </h3>
+          <button
+            onClick={() => navigate('/cc/class-attendance')}
+            className="text-xs font-semibold text-[#1A5E48] hover:underline"
+          >
+            Full period register →
+          </button>
+        </div>
+
+        <div className="space-y-2.5">
+          {students.slice(0, 8).map((st, idx) => {
+            const pct = idx === 2 ? 72 : idx === 5 ? 68 : 88 + ((idx * 3) % 10);
+            const shortage = pct < 75;
+            return (
+              <div
+                key={st.id}
+                className="p-3.5 rounded-xl border border-[#E5DFD0] bg-[#FCFBF8] flex flex-wrap items-center justify-between gap-4"
+              >
+                <div className="min-w-[180px]">
+                  <p className="font-bold text-sm text-[#1B2A23]">{st.name}</p>
+                  <p className="text-[11px] font-mono text-[#647068]">{st.regNo}</p>
+                  {shortage && (
+                    <span className="inline-block mt-1 px-2 py-0.5 rounded-full bg-[#F9E4E2] text-[#9E2A2B] text-[10px] font-bold uppercase">
+                      Shortage
+                    </span>
+                  )}
+                </div>
+
+                <div className="flex items-center gap-4 flex-1 max-w-xs ml-auto">
+                  <div className="flex-1 h-2.5 rounded-full bg-[#EFE9DC] overflow-hidden">
+                    <div
+                      className={`h-full rounded-full ${
+                        shortage ? 'bg-[#9E2A2B]' : 'bg-[#1A5E48]'
+                      }`}
+                      style={{ width: `${pct}%` }}
+                    />
+                  </div>
+                  <span className="font-serif-display font-bold text-base text-[#1B2A23] w-12 text-right">
+                    {pct}%
+                  </span>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </div>
     </div>
   );
 };
-

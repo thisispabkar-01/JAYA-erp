@@ -13,8 +13,16 @@ import {
   INITIAL_NOTIFICATIONS, INITIAL_STUDENT_LEAVES
 } from '../data/seedData';
 import { supabase, isSupabaseConfigured } from '../lib/supabase';
+import {
+  resolveStudentMapping,
+  ResolvedStudentMapping,
+  StudentMappingInput,
+} from '../utils/studentMapper';
+
+const CURRENT_SEED_VERSION = 'v2_excel_mapped_2026';
 
 const STORAGE_KEYS = {
+  SEED_VERSION: 'erp_seed_version',
   DEPARTMENTS: 'erp_departments',
   ACADEMIC_YEARS: 'erp_academic_years',
   CLASSES: 'erp_classes',
@@ -90,8 +98,99 @@ class ERPDatabaseService {
   private auditLogs: AuditLog[] = loadFromStorage(STORAGE_KEYS.AUDIT_LOGS, []);
 
   constructor() {
+    this.migrateSeedDataIfNeeded();
     this.cleanExpiredTemporaryCCs();
     this.initializeDefaultDailyAttendanceIfEmpty();
+  }
+
+  private getActiveAcademicYear(): AcademicYear | undefined {
+    return this.academicYears.find(ay => ay.isCurrent) || this.academicYears[0];
+  }
+
+  private syncClassStudentCounts(): void {
+    const counts = new Map<string, number>();
+    this.students.forEach(s => {
+      counts.set(s.classId, (counts.get(s.classId) || 0) + 1);
+    });
+    this.classes.forEach(c => {
+      c.studentCount = counts.get(c.id) || 0;
+    });
+  }
+
+  /**
+   * Upgrades stale v1 localStorage caches where students across years 1..4 were mixed into III CSE A.
+   */
+  private migrateSeedDataIfNeeded(): void {
+    try {
+      const savedVersion = localStorage.getItem(STORAGE_KEYS.SEED_VERSION);
+      if (savedVersion === CURRENT_SEED_VERSION) return;
+
+      // Merge departments (seed + any custom)
+      const deptIds = new Set(INITIAL_DEPARTMENTS.map(d => d.id));
+      const customDepts = this.departments.filter(d => !deptIds.has(d.id));
+      this.departments = [...INITIAL_DEPARTMENTS, ...customDepts];
+
+      // Merge classes (seed + any custom)
+      const classKeys = new Set(
+        INITIAL_CLASSES.map(c => `${c.departmentCode.toUpperCase()}-${c.year}-${c.section.toUpperCase()}`)
+      );
+      const customClasses = this.classes.filter(
+        c => !classKeys.has(`${c.departmentCode.toUpperCase()}-${c.year}-${c.section.toUpperCase()}`)
+      );
+      this.classes = [...INITIAL_CLASSES, ...customClasses];
+
+      // Keep authoritative Excel-mapped students and re-map any extra user-added students
+      const seedRegSet = new Set(INITIAL_STUDENTS.map(s => s.regNo.toUpperCase()));
+      const extraStudents = this.students.filter(s => !seedRegSet.has(s.regNo.toUpperCase()));
+      this.students = [...INITIAL_STUDENTS];
+
+      const activeAY = this.getActiveAcademicYear();
+      extraStudents.forEach(ext => {
+        const resolved = resolveStudentMapping(
+          {
+            regNo: ext.regNo,
+            name: ext.name,
+            email: ext.email,
+            departmentInput: ext.departmentCode,
+            academicYearInput: ext.year,
+            sectionInput: ext.section,
+            phone: ext.phone,
+            parentPhone: ext.parentPhone,
+            address: ext.address,
+          },
+          this.departments,
+          this.classes,
+          activeAY
+        );
+        if (!this.departments.some(d => d.id === resolved.department.id)) {
+          this.departments.push(resolved.department);
+        }
+        if (!this.classes.some(c => c.id === resolved.classModel.id)) {
+          this.classes.push(resolved.classModel);
+        }
+        this.students.push(resolved.student);
+      });
+
+      this.syncClassStudentCounts();
+      saveToStorage(STORAGE_KEYS.DEPARTMENTS, this.departments);
+      saveToStorage(STORAGE_KEYS.CLASSES, this.classes);
+      saveToStorage(STORAGE_KEYS.STUDENTS, this.students);
+
+      // Refresh auto-seeded daily sessions if they were initialized with old mixed student counts
+      const today = getCollegeTodayDate();
+      const autoIds = new Set([`sess-${today}-p1`, `sess-${today}-p2`]);
+      const hadAutoSessions = this.attendanceSessions.some(s => autoIds.has(s.id));
+      if (hadAutoSessions) {
+        this.attendanceSessions = this.attendanceSessions.filter(s => !autoIds.has(s.id));
+        this.attendanceRecords = this.attendanceRecords.filter(r => !autoIds.has(r.sessionId));
+        saveToStorage(STORAGE_KEYS.ATTENDANCE_SESSIONS, this.attendanceSessions);
+        saveToStorage(STORAGE_KEYS.ATTENDANCE_RECORDS, this.attendanceRecords);
+      }
+
+      localStorage.setItem(STORAGE_KEYS.SEED_VERSION, CURRENT_SEED_VERSION);
+    } catch (e) {
+      console.error('Failed to migrate seed data:', e);
+    }
   }
 
   // Auto initialize mock attendance for today so CC & HOD workflows are testable immediately
@@ -99,61 +198,17 @@ class ERPDatabaseService {
     const today = getCollegeTodayDate();
     const existing = this.attendanceSessions.filter(s => s.date === today && s.classId === 'cls-3-cse-a');
     if (existing.length === 0) {
-      // Create periods 1, 2, 3 as submitted by staff, period 4 pending
-      const p1Session: AttendanceSession = {
-        id: `sess-${today}-p1`,
-        classId: 'cls-3-cse-a',
-        className: 'III CSE A',
-        subjectId: 'sub-ccs375',
-        subjectCode: 'CCS375',
-        subjectName: 'Compiler Design',
-        staffId: 'staff-01',
-        staffName: 'Prof. S. Karthikeyan',
-        date: today,
-        periodNumber: 1,
-        sessionType: 'REGULAR_THEORY',
-        submissionStatus: 'SUBMITTED',
-        submittedAt: `${today}T09:25:00Z`,
-        totalStudents: this.students.filter(s => s.classId === 'cls-3-cse-a').length,
-        presentCount: 56,
-        absentCount: 3,
-        odCount: 1,
-        leaveCount: 0
-      };
-
-      const p2Session: AttendanceSession = {
-        id: `sess-${today}-p2`,
-        classId: 'cls-3-cse-a',
-        className: 'III CSE A',
-        subjectId: 'sub-cb3491',
-        subjectCode: 'CB3491',
-        subjectName: 'Cryptography & Cyber Security',
-        staffId: 'staff-02',
-        staffName: 'Dr. P. Priya',
-        date: today,
-        periodNumber: 2,
-        sessionType: 'REGULAR_THEORY',
-        submissionStatus: 'SUBMITTED',
-        submittedAt: `${today}T10:15:00Z`,
-        totalStudents: this.students.filter(s => s.classId === 'cls-3-cse-a').length,
-        presentCount: 57,
-        absentCount: 2,
-        odCount: 1,
-        leaveCount: 0
-      };
-
-      this.attendanceSessions.push(p1Session, p2Session);
-      saveToStorage(STORAGE_KEYS.ATTENDANCE_SESSIONS, this.attendanceSessions);
-
-      // Create records for p1
       const classStudents = this.students.filter(s => s.classId === 'cls-3-cse-a');
+      const p1SessionId = `sess-${today}-p1`;
+      const p2SessionId = `sess-${today}-p2`;
+
       const p1Records: AttendanceRecord[] = classStudents.map((st, idx) => {
         let status: AttendanceStatus = 'PRESENT';
         if (idx === 4 || idx === 12 || idx === 20) status = 'ABSENT';
         if (idx === 7) status = 'ON_DUTY';
         return {
-          id: `rec-${p1Session.id}-${st.id}`,
-          sessionId: p1Session.id,
+          id: `rec-${p1SessionId}-${st.id}`,
+          sessionId: p1SessionId,
           studentId: st.id,
           regNo: st.regNo,
           studentName: st.name,
@@ -166,14 +221,59 @@ class ERPDatabaseService {
         if (idx === 4 || idx === 12) status = 'ABSENT';
         if (idx === 7) status = 'ON_DUTY';
         return {
-          id: `rec-${p2Session.id}-${st.id}`,
-          sessionId: p2Session.id,
+          id: `rec-${p2SessionId}-${st.id}`,
+          sessionId: p2SessionId,
           studentId: st.id,
           regNo: st.regNo,
           studentName: st.name,
           status
         };
       });
+
+      const p1Session: AttendanceSession = {
+        id: p1SessionId,
+        classId: 'cls-3-cse-a',
+        className: 'III CSE A',
+        subjectId: 'sub-ccs375',
+        subjectCode: 'CCS375',
+        subjectName: 'Compiler Design',
+        staffId: 'staff-01',
+        staffName: 'Prof. S. Karthikeyan',
+        date: today,
+        periodNumber: 1,
+        sessionType: 'REGULAR_THEORY',
+        submissionStatus: 'SUBMITTED',
+        submittedAt: `${today}T09:25:00Z`,
+        totalStudents: classStudents.length,
+        presentCount: p1Records.filter(r => r.status === 'PRESENT').length,
+        absentCount: p1Records.filter(r => r.status === 'ABSENT').length,
+        odCount: p1Records.filter(r => r.status === 'ON_DUTY').length,
+        leaveCount: 0
+      };
+
+      const p2Session: AttendanceSession = {
+        id: p2SessionId,
+        classId: 'cls-3-cse-a',
+        className: 'III CSE A',
+        subjectId: 'sub-cb3491',
+        subjectCode: 'CB3491',
+        subjectName: 'Cryptography & Cyber Security',
+        staffId: 'staff-02',
+        staffName: 'Dr. P. Priya',
+        date: today,
+        periodNumber: 2,
+        sessionType: 'REGULAR_THEORY',
+        submissionStatus: 'SUBMITTED',
+        submittedAt: `${today}T10:15:00Z`,
+        totalStudents: classStudents.length,
+        presentCount: p2Records.filter(r => r.status === 'PRESENT').length,
+        absentCount: p2Records.filter(r => r.status === 'ABSENT').length,
+        odCount: p2Records.filter(r => r.status === 'ON_DUTY').length,
+        leaveCount: 0
+      };
+
+      this.attendanceSessions.push(p1Session, p2Session);
+      saveToStorage(STORAGE_KEYS.ATTENDANCE_SESSIONS, this.attendanceSessions);
 
       this.attendanceRecords.push(...p1Records, ...p2Records);
       saveToStorage(STORAGE_KEYS.ATTENDANCE_RECORDS, this.attendanceRecords);
@@ -344,33 +444,144 @@ class ERPDatabaseService {
   }
 
   getStudentByRegNo(regNo: string): Student | undefined {
-    return this.students.find(s => s.regNo === regNo);
+    const clean = regNo.trim().toLowerCase();
+    return this.students.find(s => s.regNo.toLowerCase() === clean);
   }
 
-  importStudents(newStudents: Omit<Student, 'id'>[], actor: { id: string; name: string; role: UserRole }): { imported: number; duplicates: number } {
+  previewStudentMapping(input: StudentMappingInput): ResolvedStudentMapping {
+    return resolveStudentMapping(input, this.departments, this.classes, this.getActiveAcademicYear());
+  }
+
+  registerStudent(
+    input: StudentMappingInput,
+    actor: { id: string; name: string; role: UserRole }
+  ): { success: boolean; duplicate?: boolean; message: string; student?: Student; classModel?: ClassModel; createdClass?: boolean } {
+    const cleanReg = String(input.regNo || '').trim().toUpperCase();
+    if (!cleanReg || !String(input.name || '').trim()) {
+      return { success: false, message: 'Registration Number and Student Name are required.' };
+    }
+
+    const existing = this.getStudentByRegNo(cleanReg);
+    if (existing) {
+      return {
+        success: false,
+        duplicate: true,
+        message: `Register number ${cleanReg} is already enrolled in ${existing.className} (${existing.name}).`
+      };
+    }
+
+    const resolved = this.previewStudentMapping({ ...input, regNo: cleanReg });
+    let createdClass = false;
+
+    if (!this.departments.some(d => d.id === resolved.department.id)) {
+      this.departments.push(resolved.department);
+      saveToStorage(STORAGE_KEYS.DEPARTMENTS, this.departments);
+    }
+
+    if (!this.classes.some(c => c.id === resolved.classModel.id)) {
+      this.classes.push(resolved.classModel);
+      createdClass = true;
+    }
+
+    this.students.unshift(resolved.student);
+    this.syncClassStudentCounts();
+    saveToStorage(STORAGE_KEYS.CLASSES, this.classes);
+    saveToStorage(STORAGE_KEYS.STUDENTS, this.students);
+
+    this.logAudit(
+      actor.id,
+      actor.name,
+      actor.role,
+      'REGISTER_STUDENT',
+      'Student',
+      resolved.student.id,
+      null,
+      {
+        regNo: resolved.student.regNo,
+        name: resolved.student.name,
+        year: resolved.student.year,
+        departmentCode: resolved.student.departmentCode,
+        className: resolved.student.className
+      }
+    );
+
+    return {
+      success: true,
+      message: `${resolved.student.name} (${resolved.student.regNo}) mapped to ${resolved.student.className} (Year ${resolved.student.year}).`,
+      student: resolved.student,
+      classModel: resolved.classModel,
+      createdClass
+    };
+  }
+
+  importStudents(
+    newStudents: (StudentMappingInput | Omit<Student, 'id'>)[],
+    actor: { id: string; name: string; role: UserRole }
+  ): { imported: number; duplicates: number; createdClasses: string[] } {
     let imported = 0;
     let duplicates = 0;
-    const existingRegNos = new Set(this.students.map(s => s.regNo));
+    const createdClasses: string[] = [];
+    let addedDept = false;
+    let addedClass = false;
 
-    newStudents.forEach(st => {
-      if (existingRegNos.has(st.regNo)) {
+    const existingRegNos = new Set(this.students.map(s => s.regNo.toUpperCase()));
+    const activeAY = this.getActiveAcademicYear();
+
+    newStudents.forEach(item => {
+      const regNo = String(item.regNo || '').trim().toUpperCase();
+      if (!regNo || !String(item.name || '').trim()) return;
+
+      if (existingRegNos.has(regNo)) {
         duplicates++;
-      } else {
-        const s: Student = {
-          id: `stud-${st.regNo}`,
-          ...st
-        };
-        this.students.push(s);
-        existingRegNos.add(st.regNo);
-        imported++;
+        return;
       }
+
+      const rawItem = item as Partial<Student> & StudentMappingInput;
+      const resolved = resolveStudentMapping(
+        {
+          regNo,
+          name: item.name,
+          email: item.email,
+          departmentInput: rawItem.departmentInput || rawItem.departmentCode,
+          academicYearInput: rawItem.academicYearInput ?? rawItem.year,
+          sectionInput: rawItem.sectionInput || rawItem.section,
+          phone: item.phone,
+          parentPhone: item.parentPhone,
+          address: item.address,
+        },
+        this.departments,
+        this.classes,
+        activeAY
+      );
+
+      if (!this.departments.some(d => d.id === resolved.department.id)) {
+        this.departments.push(resolved.department);
+        addedDept = true;
+      }
+
+      if (!this.classes.some(c => c.id === resolved.classModel.id)) {
+        this.classes.push(resolved.classModel);
+        createdClasses.push(resolved.classModel.name);
+        addedClass = true;
+      }
+
+      this.students.push(resolved.student);
+      existingRegNos.add(regNo);
+      imported++;
     });
 
     if (imported > 0) {
+      this.syncClassStudentCounts();
+      if (addedDept) saveToStorage(STORAGE_KEYS.DEPARTMENTS, this.departments);
+      if (addedClass || imported > 0) saveToStorage(STORAGE_KEYS.CLASSES, this.classes);
       saveToStorage(STORAGE_KEYS.STUDENTS, this.students);
-      this.logAudit(actor.id, actor.name, actor.role, 'BULK_IMPORT_STUDENTS', 'Student', 'BULK', null, { imported, duplicates });
+      this.logAudit(actor.id, actor.name, actor.role, 'BULK_IMPORT_STUDENTS', 'Student', 'BULK', null, {
+        imported,
+        duplicates,
+        createdClasses
+      });
     }
-    return { imported, duplicates };
+    return { imported, duplicates, createdClasses };
   }
 
   // --- TIMETABLE & CONFLICT CHECKING ---

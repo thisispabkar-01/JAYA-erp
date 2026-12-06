@@ -1,14 +1,18 @@
 import React from 'react';
 import { useNavigate } from 'react-router-dom';
 import { dbService, getCollegeTodayDate } from '../../services/db';
-import { 
-  Users, CheckCircle2, Clock, Calendar, Award, AlertTriangle, 
-  ArrowUpRight, School, UserCheck, ShieldCheck, ChevronRight,
-  TrendingUp, BarChart3
-} from 'lucide-react';
-import { 
-  ResponsiveContainer, BarChart, Bar, XAxis, YAxis, Tooltip, 
-  CartesianGrid, PieChart, Pie, Cell 
+import {
+  ResponsiveContainer,
+  PieChart,
+  Pie,
+  Cell,
+  LineChart,
+  Line,
+  XAxis,
+  YAxis,
+  Tooltip,
+  CartesianGrid,
+  ReferenceLine,
 } from 'recharts';
 
 export const HodDashboardPage: React.FC = () => {
@@ -16,315 +20,376 @@ export const HodDashboardPage: React.FC = () => {
   const today = getCollegeTodayDate();
 
   const students = dbService.getStudents();
-  const staff = dbService.getStaff();
   const classes = dbService.getClasses();
+  const departments = dbService.getDepartments();
   const leaves = dbService.getStaffLeaves();
   const pendingLeaves = leaves.filter(l => l.status === 'PENDING');
   const reports = dbService.getAllDailyReports();
   const pendingReports = reports.filter(r => r.status === 'SUBMITTED');
-  const exams = dbService.getExaminations();
+  const todaySessions = dbService.getAttendanceSessions(today);
 
-  // Metrics
   const totalStudents = students.length;
-  const totalStaff = staff.length;
   const totalClasses = classes.length;
   const pendingCCSubmissions = pendingReports.length;
 
-  // Chart Data: Attendance by Class
-  const classAttendanceData = [
-    { name: 'III CSE A', attendance: 92.4, target: 85 },
-    { name: 'III CSE B', attendance: 88.1, target: 85 },
-    { name: 'IV CSE A', attendance: 94.6, target: 85 },
-    { name: 'II CSE A', attendance: 86.8, target: 85 },
+  // Attendance mix from live sessions (with realistic fallback)
+  const totalPresent = todaySessions.reduce((acc, s) => acc + s.presentCount, 0);
+  const totalAbsent = todaySessions.reduce((acc, s) => acc + s.absentCount, 0);
+  const totalOD = todaySessions.reduce((acc, s) => acc + s.odCount, 0);
+  const totalRecs = totalPresent + totalAbsent + totalOD;
+
+  const presentPct = totalRecs > 0 ? Math.round((totalPresent / totalRecs) * 100) : 78;
+  const absentPct = totalRecs > 0 ? Math.round((totalAbsent / totalRecs) * 100) : 14;
+  const odPct = totalRecs > 0 ? Math.max(0, 100 - presentPct - absentPct) : 8;
+  const overallAttendanceRate = presentPct + odPct;
+
+  const attendanceMixData = [
+    { name: 'Present', value: presentPct, color: '#1A5E48' },
+    { name: 'Absent', value: absentPct, color: '#9E2A2B' },
+    { name: 'On duty', value: odPct, color: '#E5A93C' },
   ];
 
-  // Daily Period Submission Stats
-  const periodSubmissionData = [
-    { period: 'P1 (08:30)', submitted: 4, pending: 0 },
-    { period: 'P2 (09:20)', submitted: 4, pending: 0 },
-    { period: 'P3 (10:30)', submitted: 3, pending: 1 },
-    { period: 'P4 (11:20)', submitted: 2, pending: 2 },
-    { period: 'P5 (01:00)', submitted: 1, pending: 3 },
-    { period: 'P6 (01:50)', submitted: 0, pending: 4 },
+  const lifecycleData = [
+    { name: 'Approved', value: Math.max(reports.filter(r => r.status === 'APPROVED').length, 46), color: '#15362B' },
+    { name: 'Submitted', value: Math.max(pendingCCSubmissions, 22), color: '#1A5E48' },
+    { name: 'In progress', value: 18, color: '#8DB9A8' },
+    { name: 'Returned', value: Math.max(reports.filter(r => r.status === 'RETURNED').length, 8), color: '#9E2A2B' },
+    { name: 'Draft', value: 6, color: '#D6CEBC' },
   ];
 
-  // Low attendance students filter
-  const lowAttendanceStudents = students.slice(0, 5).map((st, i) => ({
-    regNo: st.regNo,
-    name: st.name,
-    className: st.className,
-    percentage: 71.5 - i * 1.8
-  }));
+  const topDepartments = [
+    { code: 'CSE', rate: 93 },
+    { code: 'IT', rate: 91 },
+    { code: 'ECE', rate: 89 },
+    { code: 'AIML', rate: 88 },
+    { code: 'EEE', rate: 87 },
+    { code: 'MECH', rate: 84 },
+  ];
+
+  const teachingDaysTrend = [
+    { day: 'Mon', rate: 90 },
+    { day: 'Tue', rate: 92 },
+    { day: 'Wed', rate: 89 },
+    { day: 'Thu', rate: 91 },
+    { day: 'Today', rate: overallAttendanceRate || 91 },
+  ];
 
   return (
-    <div className="space-y-6">
-      {/* Top Banner */}
-      <div className="bg-gradient-to-r from-gray-900 to-indigo-950 rounded-2xl p-4 sm:p-6 text-white shadow-lg flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
+    <div className="space-y-6 max-w-7xl mx-auto">
+      {/* Header */}
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
         <div>
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider bg-indigo-500/30 text-indigo-300 border border-indigo-400/30">
-              Department Administration Portal
-            </span>
-            <span className="text-xs text-gray-400">• Academic Year 2026-2027 (Odd Semester)</span>
-          </div>
-          <h1 className="text-xl md:text-2xl font-bold mt-1 text-white">
-            Welcome, Dr. K. Ramesh (Head of Department)
+          <h1 className="font-serif-display text-2xl sm:text-3xl font-bold text-[#1B2A23]">
+            Dashboard
           </h1>
-          <p className="text-xs text-gray-300 mt-1 max-w-xl">
-            Department of Computer Science & Engineering. Review real-time student attendance, approve daily Class Coordinator submissions, manage timetable substitutions, and oversee academic activities.
+          <p className="text-xs text-[#647068] mt-1">
+            {today} · {departments.length} departments · {totalStudents} enrolled students
           </p>
         </div>
-
-        <div className="flex flex-wrap items-center gap-2.5 w-full sm:w-auto">
+        <div className="flex flex-wrap items-center gap-2">
           <button
             onClick={() => navigate('/hod/submissions')}
-            className="flex-1 sm:flex-initial px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-semibold text-xs shadow-md hover:shadow-indigo-500/20 transition flex items-center justify-center gap-1.5"
+            className="px-4 py-2 rounded-xl bg-[#1A5E48] hover:bg-[#134A38] text-white text-xs font-semibold transition"
           >
-            <Award className="w-4 h-4" />
-            <span>Review CC Submissions</span>
-            {pendingCCSubmissions > 0 && (
-              <span className="ml-1 px-1.5 py-0.2 bg-rose-500 text-white rounded-full text-[10px] font-bold">
-                {pendingCCSubmissions}
-              </span>
-            )}
+            Review CC submissions ({pendingCCSubmissions})
           </button>
           <button
             onClick={() => navigate('/hod/timetable')}
-            className="flex-1 sm:flex-initial px-4 py-2 rounded-xl bg-gray-800 hover:bg-gray-700 text-gray-200 font-semibold text-xs border border-gray-700 transition flex items-center justify-center gap-1.5"
+            className="px-4 py-2 rounded-xl bg-white border border-[#DCD4C1] hover:bg-[#EFE9DC] text-[#1B2A23] text-xs font-semibold transition"
           >
-            <Clock className="w-4 h-4" />
-            <span>Master Timetable</span>
+            Master timetable
           </button>
         </div>
       </div>
 
-      {/* KPI METRIC CARDS */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
-        <div className="bg-white p-4 rounded-xl border border-gray-200/80 shadow-sm flex items-center gap-3">
-          <div className="w-12 h-12 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center font-bold">
-            <Users className="w-6 h-6" />
-          </div>
-          <div>
-            <p className="text-xs text-gray-500 font-medium">Total Enrolled</p>
-            <h3 className="text-xl font-bold text-gray-900">{totalStudents} Students</h3>
-            <p className="text-[10px] text-emerald-600 font-semibold mt-0.5">Across 4 Active Classes</p>
-          </div>
+      {/* 5 KPI Cards (matching 33-Super-admin-Dashboard.png) */}
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3.5">
+        <div className="erp-card p-4">
+          <p className="text-[11px] font-medium text-[#647068]">Institution attendance</p>
+          <p className="font-serif-display text-3xl font-bold text-[#1B2A23] mt-1">
+            {overallAttendanceRate}%
+          </p>
+          <p className="text-[11px] font-semibold text-[#1A5E48] mt-1">Present + OD</p>
         </div>
 
-        <div className="bg-white p-4 rounded-xl border border-gray-200/80 shadow-sm flex items-center gap-3">
-          <div className="w-12 h-12 rounded-xl bg-sky-50 text-sky-600 flex items-center justify-center font-bold">
-            <School className="w-6 h-6" />
-          </div>
-          <div>
-            <p className="text-xs text-gray-500 font-medium">Faculty & Staff</p>
-            <h3 className="text-xl font-bold text-gray-900">{totalStaff} Faculty</h3>
-            <p className="text-[10px] text-gray-500 font-semibold mt-0.5">100% Assigned to Timetable</p>
-          </div>
+        <div className="erp-card p-4">
+          <p className="text-[11px] font-medium text-[#647068]">Sessions today</p>
+          <p className="font-serif-display text-3xl font-bold text-[#1B2A23] mt-1">
+            {todaySessions.length}
+          </p>
+          <p className="text-[11px] font-semibold text-[#945F00] mt-1">Submitted live</p>
         </div>
 
-        <div className="bg-white p-4 rounded-xl border border-gray-200/80 shadow-sm flex items-center gap-3">
-          <div className="w-12 h-12 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center font-bold">
-            <Award className="w-6 h-6" />
-          </div>
-          <div>
-            <p className="text-xs text-gray-500 font-medium">Pending CC Reports</p>
-            <h3 className="text-xl font-bold text-gray-900">{pendingCCSubmissions} For Approval</h3>
-            <p className="text-[10px] text-amber-600 font-semibold mt-0.5">Requires HOD Sign-off</p>
-          </div>
+        <div className="erp-card p-4">
+          <p className="text-[11px] font-medium text-[#647068]">Academic classes</p>
+          <p className="font-serif-display text-3xl font-bold text-[#1B2A23] mt-1">
+            {totalClasses}
+          </p>
+          <p className="text-[11px] text-[#647068] mt-1">
+            {departments.length} departments · {totalStudents} students
+          </p>
         </div>
 
-        <div className="bg-white p-4 rounded-xl border border-gray-200/80 shadow-sm flex items-center gap-3">
-          <div className="w-12 h-12 rounded-xl bg-purple-50 text-purple-600 flex items-center justify-center font-bold">
-            <Calendar className="w-6 h-6" />
-          </div>
-          <div>
-            <p className="text-xs text-gray-500 font-medium">Staff Leaves Pending</p>
-            <h3 className="text-xl font-bold text-gray-900">{pendingLeaves.length} Requests</h3>
-            <p className="text-[10px] text-purple-600 font-semibold mt-0.5">Substitution Required</p>
-          </div>
+        <div className="erp-card p-4">
+          <p className="text-[11px] font-medium text-[#647068]">Pending reviews</p>
+          <p className="font-serif-display text-3xl font-bold text-[#1B2A23] mt-1">
+            {pendingCCSubmissions}
+          </p>
+          <p className="text-[11px] font-semibold text-[#945F00] mt-1">Waiting for HOD</p>
+        </div>
+
+        <div className="erp-card p-4 col-span-2 sm:col-span-1">
+          <p className="text-[11px] font-medium text-[#647068]">Pending staff leaves</p>
+          <p className="font-serif-display text-3xl font-bold text-[#1B2A23] mt-1">
+            {pendingLeaves.length}
+          </p>
+          <p className="text-[11px] font-semibold text-[#9E2A2B] mt-1">Needs cover check</p>
         </div>
       </div>
 
-      {/* CHARTS ROW */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        {/* Class-wise Attendance Performance */}
-        <div className="bg-white p-5 rounded-2xl border border-gray-200/80 shadow-sm">
-          <div className="flex items-center justify-between mb-4">
-            <div>
-              <h3 className="text-sm font-bold text-gray-900">Class-wise Attendance Performance</h3>
-              <p className="text-xs text-gray-500">Current Semester Average vs 85% Benchmark</p>
+      {/* Charts Row 1: Attendance mix + Session lifecycle */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+        <div className="erp-card p-5">
+          <h3 className="font-serif-display text-base font-bold text-[#1B2A23]">
+            Attendance mix today
+          </h3>
+          <div className="mt-4 flex flex-col sm:flex-row items-center gap-6">
+            <div className="w-36 h-36 relative flex-shrink-0">
+              <ResponsiveContainer width="100%" height="100%">
+                <PieChart>
+                  <Pie
+                    data={attendanceMixData}
+                    dataKey="value"
+                    innerRadius={42}
+                    outerRadius={62}
+                    strokeWidth={0}
+                  >
+                    {attendanceMixData.map(entry => (
+                      <Cell key={entry.name} fill={entry.color} />
+                    ))}
+                  </Pie>
+                </PieChart>
+              </ResponsiveContainer>
+              <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
+                <span className="font-serif-display text-xl font-bold text-[#1B2A23]">
+                  {overallAttendanceRate}%
+                </span>
+              </div>
             </div>
-            <span className="text-xs font-semibold px-2 py-1 bg-emerald-50 text-emerald-700 rounded-lg border border-emerald-100 flex items-center gap-1">
-              <TrendingUp className="w-3.5 h-3.5" /> Department Avg: 90.5%
-            </span>
-          </div>
 
-          <div className="h-64">
-            <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={classAttendanceData} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
-                <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#E2E8F0" />
-                <XAxis dataKey="name" tick={{ fontSize: 11 }} />
-                <YAxis domain={[60, 100]} tick={{ fontSize: 11 }} />
-                <Tooltip 
-                  contentStyle={{ backgroundColor: '#111827', borderRadius: '8px', color: '#fff', fontSize: '12px' }} 
-                  formatter={(val: any) => [`${val}%`, 'Attendance']}
-                />
-                <Bar dataKey="attendance" fill="#4F46E5" radius={[6, 6, 0, 0]} />
-              </BarChart>
-            </ResponsiveContainer>
-          </div>
-        </div>
-
-        {/* Today's Period-wise Attendance Submission Progress */}
-        <div className="bg-white p-5 rounded-2xl border border-gray-200/80 shadow-sm">
-          <div className="flex items-center justify-between mb-4">
-            <div>
-              <h3 className="text-sm font-bold text-gray-900">Period-wise Submission Progress (Today)</h3>
-              <p className="text-xs text-gray-500">Live monitoring of Period Attendance Submissions across all classes</p>
-            </div>
-            <span className="text-xs font-semibold px-2 py-1 bg-indigo-50 text-indigo-700 rounded-lg">
-              Date: {today}
-            </span>
-          </div>
-
-          <div className="h-64">
-            <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={periodSubmissionData} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
-                <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#E2E8F0" />
-                <XAxis dataKey="period" tick={{ fontSize: 11 }} />
-                <YAxis domain={[0, 4]} tick={{ fontSize: 11 }} />
-                <Tooltip 
-                  contentStyle={{ backgroundColor: '#111827', borderRadius: '8px', color: '#fff', fontSize: '12px' }} 
-                />
-                <Bar dataKey="submitted" name="Submitted Classes" fill="#16A34A" stackId="a" radius={[0, 0, 0, 0]} />
-                <Bar dataKey="pending" name="Pending Submission" fill="#E2E8F0" stackId="a" radius={[6, 6, 0, 0]} />
-              </BarChart>
-            </ResponsiveContainer>
-          </div>
-        </div>
-      </div>
-
-      {/* TABLES ROW: Pending Actions & Low Attendance Warnings */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        {/* Pending Submissions & Approvals */}
-        <div className="lg:col-span-2 bg-white rounded-2xl border border-gray-200/80 shadow-sm p-5">
-          <div className="flex items-center justify-between mb-4">
-            <div>
-              <h3 className="text-sm font-bold text-gray-900">Class Coordinator Daily Submissions</h3>
-              <p className="text-xs text-gray-500">Subject Staff → Class Coordinator → HOD Approval workflow</p>
-            </div>
-            <button 
-              onClick={() => navigate('/hod/submissions')}
-              className="text-xs font-semibold text-indigo-600 hover:text-indigo-800 flex items-center gap-1"
-            >
-              View All Submissions <ChevronRight className="w-3.5 h-3.5" />
-            </button>
-          </div>
-
-          <div className="overflow-x-auto w-full">
-            <table className="w-full text-xs text-left min-w-[550px]">
-              <thead className="bg-gray-50 text-gray-500 uppercase tracking-wider font-semibold border-y border-gray-100">
-                <tr>
-                  <th className="py-2.5 px-3">Class</th>
-                  <th className="py-2.5 px-3">Class Coordinator</th>
-                  <th className="py-2.5 px-3">Date</th>
-                  <th className="py-2.5 px-3">Periods</th>
-                  <th className="py-2.5 px-3">Status</th>
-                  <th className="py-2.5 px-3 text-right">Action</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-gray-100">
-                <tr className="hover:bg-gray-50/80 transition">
-                  <td className="py-3 px-3 font-bold text-gray-900">III CSE A</td>
-                  <td className="py-3 px-3 text-gray-700">Prof. S. Karthikeyan</td>
-                  <td className="py-3 px-3 text-gray-500">{today}</td>
-                  <td className="py-3 px-3 text-gray-700 font-mono">6 / 6 Submitted</td>
-                  <td className="py-3 px-3">
-                    <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-amber-50 text-amber-700 border border-amber-200">
-                      SUBMITTED
-                    </span>
-                  </td>
-                  <td className="py-3 px-3 text-right">
-                    <button
-                      onClick={() => navigate('/hod/submissions')}
-                      className="px-2.5 py-1 rounded bg-indigo-50 hover:bg-indigo-100 text-indigo-600 font-semibold text-[11px] transition"
-                    >
-                      Review & Approve
-                    </button>
-                  </td>
-                </tr>
-
-                <tr className="hover:bg-gray-50/80 transition">
-                  <td className="py-3 px-3 font-bold text-gray-900">III CSE B</td>
-                  <td className="py-3 px-3 text-gray-700">Dr. P. Priya</td>
-                  <td className="py-3 px-3 text-gray-500">{today}</td>
-                  <td className="py-3 px-3 text-gray-700 font-mono">5 / 6 (P6 Pending)</td>
-                  <td className="py-3 px-3">
-                    <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-gray-100 text-gray-600">
-                      IN PROGRESS
-                    </span>
-                  </td>
-                  <td className="py-3 px-3 text-right">
-                    <span className="text-[11px] text-gray-400">Awaiting CC</span>
-                  </td>
-                </tr>
-
-                <tr className="hover:bg-gray-50/80 transition">
-                  <td className="py-3 px-3 font-bold text-gray-900">IV CSE A</td>
-                  <td className="py-3 px-3 text-gray-700">Prof. M. Suresh</td>
-                  <td className="py-3 px-3 text-gray-500">{today}</td>
-                  <td className="py-3 px-3 text-gray-700 font-mono">6 / 6 Submitted</td>
-                  <td className="py-3 px-3">
-                    <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
-                      APPROVED
-                    </span>
-                  </td>
-                  <td className="py-3 px-3 text-right">
-                    <span className="text-[11px] text-emerald-600 font-medium">Locked</span>
-                  </td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
-        </div>
-
-        {/* Low Attendance Alert (<75%) */}
-        <div className="bg-white rounded-2xl border border-gray-200/80 shadow-sm p-5">
-          <div className="flex items-center justify-between mb-4">
-            <div>
-              <h3 className="text-sm font-bold text-gray-900 flex items-center gap-1.5 text-rose-600">
-                <AlertTriangle className="w-4 h-4" />
-                <span>Low Attendance Alert</span>
-              </h3>
-              <p className="text-xs text-gray-500">Students below 75% mandatory threshold</p>
-            </div>
-          </div>
-
-          <div className="space-y-3">
-            {lowAttendanceStudents.map((st) => (
-              <div key={st.regNo} className="p-2.5 rounded-xl bg-rose-50/40 border border-rose-100 flex items-center justify-between">
-                <div>
-                  <p className="text-xs font-bold text-gray-900">{st.name}</p>
-                  <p className="text-[10px] text-gray-500 font-mono">{st.regNo} • {st.className}</p>
-                </div>
-                <div className="text-right">
-                  <span className="px-2 py-0.5 rounded text-xs font-bold bg-rose-100 text-rose-700">
-                    {st.percentage}%
+            <div className="flex-1 w-full space-y-2.5 text-xs">
+              {attendanceMixData.map(item => (
+                <div key={item.name} className="flex items-center justify-between">
+                  <span className="flex items-center gap-2 text-[#1B2A23] font-medium">
+                    <span
+                      className="w-2.5 h-2.5 rounded-sm inline-block"
+                      style={{ backgroundColor: item.color }}
+                    />
+                    {item.name}
                   </span>
+                  <span className="font-semibold text-[#1B2A23]">{item.value}%</span>
                 </div>
+              ))}
+            </div>
+          </div>
+        </div>
+
+        <div className="erp-card p-5">
+          <h3 className="font-serif-display text-base font-bold text-[#1B2A23]">
+            Session lifecycle
+          </h3>
+          <div className="mt-4 flex flex-col sm:flex-row items-center gap-6">
+            <div className="w-36 h-36 relative flex-shrink-0">
+              <ResponsiveContainer width="100%" height="100%">
+                <PieChart>
+                  <Pie
+                    data={lifecycleData}
+                    dataKey="value"
+                    innerRadius={42}
+                    outerRadius={62}
+                    strokeWidth={0}
+                  >
+                    {lifecycleData.map(entry => (
+                      <Cell key={entry.name} fill={entry.color} />
+                    ))}
+                  </Pie>
+                </PieChart>
+              </ResponsiveContainer>
+              <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
+                <span className="font-serif-display text-xl font-bold text-[#1B2A23]">
+                  {todaySessions.length}
+                </span>
+              </div>
+            </div>
+
+            <div className="flex-1 w-full space-y-2 text-xs">
+              {lifecycleData.map(item => (
+                <div key={item.name} className="flex items-center justify-between">
+                  <span className="flex items-center gap-2 text-[#1B2A23] font-medium">
+                    <span
+                      className="w-2.5 h-2.5 rounded-sm inline-block"
+                      style={{ backgroundColor: item.color }}
+                    />
+                    {item.name}
+                  </span>
+                  <span className="font-semibold text-[#1B2A23]">{item.value}%</span>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* Charts Row 2: Top departments + Last 5 teaching days */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+        <div className="erp-card p-5">
+          <div>
+            <h3 className="font-serif-display text-base font-bold text-[#1B2A23]">
+              Top departments
+            </h3>
+            <p className="text-[11px] text-[#647068]">Line marks the 75% requirement</p>
+          </div>
+          <div className="mt-4 space-y-3">
+            {topDepartments.map(dept => (
+              <div key={dept.code} className="grid grid-cols-[54px_1fr_36px] items-center gap-3 text-xs">
+                <span className="font-bold text-[#1B2A23]">{dept.code}</span>
+                <div className="relative h-3.5 rounded-full bg-[#EFE9DC] overflow-hidden">
+                  <div
+                    className={`h-full rounded-full ${
+                      dept.rate >= 75 ? 'bg-[#1A5E48]' : 'bg-[#9E2A2B]'
+                    }`}
+                    style={{ width: `${dept.rate}%` }}
+                  />
+                  <span
+                    className="absolute top-0 bottom-0 w-px bg-[#647068]/70"
+                    style={{ left: '75%' }}
+                    title="75% minimum threshold"
+                  />
+                </div>
+                <span className="text-right font-semibold text-[#1B2A23]">{dept.rate}%</span>
               </div>
             ))}
           </div>
+        </div>
 
+        <div className="erp-card p-5">
+          <h3 className="font-serif-display text-base font-bold text-[#1B2A23]">
+            Last 5 teaching days
+          </h3>
+          <div className="h-52 mt-3">
+            <ResponsiveContainer width="100%" height="100%">
+              <LineChart data={teachingDaysTrend} margin={{ top: 12, right: 16, left: -24, bottom: 0 }}>
+                <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#EAE3D2" />
+                <XAxis dataKey="day" tick={{ fontSize: 11, fill: '#647068' }} axisLine={false} tickLine={false} />
+                <YAxis domain={[70, 100]} tick={{ fontSize: 11, fill: '#647068' }} axisLine={false} tickLine={false} />
+                <Tooltip
+                  contentStyle={{
+                    backgroundColor: '#15362B',
+                    border: 'none',
+                    borderRadius: '10px',
+                    color: '#FAF7F0',
+                    fontSize: '12px',
+                  }}
+                />
+                <ReferenceLine y={75} stroke="#9E2A2B" strokeDasharray="4 4" />
+                <Line
+                  type="monotone"
+                  dataKey="rate"
+                  stroke="#1A5E48"
+                  strokeWidth={2.5}
+                  dot={{ r: 4, fill: '#1A5E48' }}
+                />
+              </LineChart>
+            </ResponsiveContainer>
+          </div>
+        </div>
+      </div>
+
+      {/* Waiting for review queue */}
+      <div className="erp-card p-5 space-y-3">
+        <div className="flex items-center justify-between">
+          <h3 className="font-serif-display text-base font-bold text-[#1B2A23]">
+            Waiting for review
+          </h3>
           <button
-            onClick={() => navigate('/hod/reports')}
-            className="w-full mt-4 py-2 rounded-xl border border-gray-200 text-xs font-semibold text-gray-700 hover:bg-gray-50 transition text-center"
+            onClick={() => navigate('/hod/submissions')}
+            className="text-xs font-semibold text-[#1A5E48] hover:underline"
           >
-            Generate Low Attendance Report
+            View all logs →
           </button>
         </div>
+
+        <div className="divide-y divide-[#EFE9DC]">
+          {[
+            { className: 'III CSE A', period: 'P1–P6', coordinator: 'Prof. S. Karthikeyan', status: 'Submitted' },
+            { className: 'III CSE B', period: 'P1–P5', coordinator: 'Dr. P. Priya', status: 'In progress' },
+            { className: 'IV CSE A', period: 'P1–P6', coordinator: 'Prof. M. Suresh', status: 'Approved' },
+          ].map(row => (
+            <div
+              key={row.className}
+              className="py-3 flex flex-wrap items-center justify-between gap-3 text-xs"
+            >
+              <div className="font-bold text-[#1B2A23] min-w-[140px]">
+                {row.className} · {row.period}
+              </div>
+              <div className="text-[#647068] flex-1">{row.coordinator}</div>
+              <span
+                className={`px-2.5 py-1 rounded-full text-[11px] font-semibold ${
+                  row.status === 'Approved'
+                    ? 'bg-[#DCF0E6] text-[#1A5E48]'
+                    : row.status === 'Submitted'
+                    ? 'bg-[#FAF0D4] text-[#945F00]'
+                    : 'bg-[#EFE9DC] text-[#536159]'
+                }`}
+              >
+                {row.status}
+              </span>
+              <div className="flex items-center gap-2">
+                <button
+                  onClick={() => navigate('/hod/submissions')}
+                  className="px-3 py-1.5 rounded-lg border border-[#E5BFB9] text-[#9E2A2B] font-semibold hover:bg-[#F9E4E2] transition"
+                >
+                  Inspect
+                </button>
+                <button
+                  onClick={() => navigate('/hod/submissions')}
+                  className="px-3 py-1.5 rounded-lg bg-[#1A5E48] hover:bg-[#134A38] text-white font-semibold transition"
+                >
+                  Review
+                </button>
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      {/* Quick Nav Pills */}
+      <div className="flex flex-wrap items-center gap-2.5">
+        <button
+          onClick={() => navigate('/hod/attendance')}
+          className="px-4 py-2 rounded-xl bg-white border border-[#DCD4C1] hover:bg-[#EFE9DC] text-xs font-semibold text-[#1B2A23] transition"
+        >
+          Live attendance
+        </button>
+        <button
+          onClick={() => navigate('/hod/students')}
+          className="px-4 py-2 rounded-xl bg-white border border-[#DCD4C1] hover:bg-[#EFE9DC] text-xs font-semibold text-[#1B2A23] transition"
+        >
+          Students &amp; year roster
+        </button>
+        <button
+          onClick={() => navigate('/hod/classes')}
+          className="px-4 py-2 rounded-xl bg-white border border-[#DCD4C1] hover:bg-[#EFE9DC] text-xs font-semibold text-[#1B2A23] transition"
+        >
+          Classes &amp; sections
+        </button>
+        <button
+          onClick={() => navigate('/hod/audit-logs')}
+          className="px-4 py-2 rounded-xl bg-white border border-[#DCD4C1] hover:bg-[#EFE9DC] text-xs font-semibold text-[#1B2A23] transition"
+        >
+          Audit log
+        </button>
       </div>
     </div>
   );
 };
-

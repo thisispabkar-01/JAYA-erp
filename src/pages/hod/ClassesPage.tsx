@@ -1,36 +1,46 @@
 import React, { useState } from 'react';
 import { dbService } from '../../services/db';
 import { useAuth } from '../../context/AuthContext';
-import { School, Plus, CheckCircle2, UserCheck, X } from 'lucide-react';
-import { ClassModel } from '../../types';
+import { Plus, CheckCircle2, X } from 'lucide-react';
 
 export const ClassesPage: React.FC = () => {
   const { user } = useAuth();
+  const [refreshTick, setRefreshTick] = useState(0);
   const classes = dbService.getClasses();
+  const departments = dbService.getDepartments();
   const staff = dbService.getStaff();
   const students = dbService.getStudents();
 
+  const [selectedYear, setSelectedYear] = useState<string>('ALL');
+  const [selectedDept, setSelectedDept] = useState<string>('ALL');
   const [showAddModal, setShowAddModal] = useState(false);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
 
-  // Form
   const [name, setName] = useState('');
+  const [departmentCode, setDepartmentCode] = useState('CSE');
   const [year, setYear] = useState(3);
   const [section, setSection] = useState('A');
   const [semester, setSemester] = useState(5);
   const [permanentCcStaffId, setPermanentCcStaffId] = useState(staff[1]?.id || '');
+
+  const filteredClasses = classes.filter(c => {
+    if (selectedYear !== 'ALL' && c.year !== Number(selectedYear)) return false;
+    if (selectedDept !== 'ALL' && c.departmentCode !== selectedDept) return false;
+    return true;
+  });
 
   const handleAddClass = (e: React.FormEvent) => {
     e.preventDefault();
     if (!user) return;
 
     const permanentCc = dbService.getStaffById(permanentCcStaffId);
+    const dept = departments.find(d => d.code === departmentCode) || departments[0];
 
     dbService.addClass(
       {
         name,
-        departmentId: 'dept-cse',
-        departmentCode: 'CSE',
+        departmentId: dept.id,
+        departmentCode: dept.code,
         year,
         section,
         semester,
@@ -39,68 +49,113 @@ export const ClassesPage: React.FC = () => {
         permanentCcStaffId,
         permanentCcStaffName: permanentCc?.name || 'Class Coordinator',
         studentCount: 0,
-        isActive: true
+        isActive: true,
       },
       { id: user.id, name: user.name, role: user.role }
     );
 
     setSuccessMsg(`Class "${name}" configured with Permanent CC ${permanentCc?.name}.`);
     setShowAddModal(false);
+    setRefreshTick(t => t + 1);
     setTimeout(() => setSuccessMsg(null), 4000);
   };
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+    <div className="space-y-6 max-w-7xl mx-auto">
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
         <div>
-          <h1 className="text-xl font-bold text-gray-900 flex items-center gap-2">
-            <School className="w-5 h-5 text-indigo-600" />
-            <span>Classes, Sections & Permanent Class Coordinators</span>
+          <h1 className="font-serif-display text-2xl sm:text-3xl font-bold text-[#1B2A23]">
+            Departments &amp; classes
           </h1>
-          <p className="text-xs text-gray-500 mt-0.5">
-            Configure classes, sections, semesters, and assign permanent Class Coordinator authority.
+          <p className="text-xs text-[#647068] mt-1">
+            {departments.length} departments · {classes.length} active sections across Years 1–4
           </p>
         </div>
 
         <button
           onClick={() => setShowAddModal(true)}
-          className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white font-semibold text-xs rounded-xl shadow-sm transition flex items-center gap-1.5"
+          className="px-4 py-2 rounded-xl bg-[#E5A93C] hover:bg-[#D69A2D] text-[#1B2A23] font-bold text-xs transition inline-flex items-center gap-1.5"
         >
           <Plus className="w-4 h-4" />
-          <span>Add New Class</span>
+          <span>Add new class</span>
         </button>
       </div>
 
       {successMsg && (
-        <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs flex items-center gap-2">
-          <CheckCircle2 className="w-4 h-4 text-emerald-600 flex-shrink-0" />
-          <span>{successMsg}</span>
+        <div className="p-3.5 rounded-xl bg-[#DCF0E6] border border-[#BBDCCB] text-[#1A5E48] text-xs flex items-center gap-2">
+          <CheckCircle2 className="w-4 h-4 flex-shrink-0" />
+          <span className="font-medium">{successMsg}</span>
         </div>
       )}
 
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
-        {classes.map((c) => {
+      {/* Filter Pills */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-2">
+          <select
+            value={selectedYear}
+            onChange={(e) => setSelectedYear(e.target.value)}
+            className="text-xs font-semibold border border-[#DCD4C1] rounded-xl px-3.5 py-2 bg-white text-[#1B2A23]"
+          >
+            <option value="ALL">All Years (1st–4th)</option>
+            <option value="1">1st Year</option>
+            <option value="2">2nd Year</option>
+            <option value="3">3rd Year</option>
+            <option value="4">4th Year</option>
+          </select>
+
+          <select
+            value={selectedDept}
+            onChange={(e) => setSelectedDept(e.target.value)}
+            className="text-xs font-semibold border border-[#DCD4C1] rounded-xl px-3.5 py-2 bg-white text-[#1B2A23]"
+          >
+            <option value="ALL">All Departments ({departments.length})</option>
+            {departments.map(d => (
+              <option key={d.id} value={d.code}>
+                {d.code} — {d.name}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        <span className="text-xs font-semibold text-[#647068]">
+          Showing {filteredClasses.length} of {classes.length} classes
+        </span>
+      </div>
+
+      {/* Cards Grid (matching 36-Super-admin-Departments.png) */}
+      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4" key={refreshTick}>
+        {filteredClasses.map(c => {
           const count = students.filter(s => s.classId === c.id).length;
           return (
-            <div key={c.id} className="bg-white rounded-2xl border border-gray-200 shadow-sm p-5 space-y-3">
-              <div className="flex items-start justify-between">
-                <div>
-                  <h3 className="text-base font-bold text-gray-900">{c.name}</h3>
-                  <p className="text-xs text-gray-500">Year {c.year} • Semester {c.semester}</p>
-                </div>
-                <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-100">
+            <div key={c.id} className="erp-card p-5 space-y-3 hover:border-[#C9BFA8] transition">
+              <div className="flex items-center justify-between">
+                <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-[#DCF0E6] text-[#1A5E48]">
+                  {c.departmentCode}
+                </span>
+                <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-[#EFE9DC] text-[#536159]">
                   Sec {c.section}
                 </span>
               </div>
 
-              <div className="p-3 bg-gray-50 rounded-xl border border-gray-100 space-y-1 text-xs">
-                <span className="text-[10px] uppercase font-bold text-gray-400">Permanent CC</span>
-                <p className="font-bold text-gray-800">{c.permanentCcStaffName}</p>
+              <div>
+                <h3 className="font-serif-display text-lg font-bold text-[#1B2A23]">{c.name}</h3>
+                <p className="text-xs text-[#647068]">
+                  Year {c.year} · Semester {c.semester}
+                </p>
               </div>
 
-              <div className="pt-2 flex items-center justify-between text-xs text-gray-500 border-t border-gray-100">
-                <span>Enrolled: <strong>{count} Students</strong></span>
-                <span className="text-emerald-600 font-semibold">Active</span>
+              <div className="p-3 rounded-xl bg-[#FAF7F0] border border-[#EFE9DC] text-xs">
+                <span className="text-[10px] uppercase font-bold text-[#7A847D] block">
+                  Permanent CC
+                </span>
+                <span className="font-semibold text-[#1B2A23]">{c.permanentCcStaffName}</span>
+              </div>
+
+              <div className="pt-2 border-t border-[#EFE9DC] flex items-center justify-between text-xs">
+                <span className="text-[#647068]">
+                  <strong className="text-[#1B2A23]">{count}</strong> students
+                </span>
+                <span className="text-[#1A5E48] font-semibold">Active</span>
               </div>
             </div>
           );
@@ -108,35 +163,57 @@ export const ClassesPage: React.FC = () => {
       </div>
 
       {showAddModal && (
-        <div className="fixed inset-0 bg-black/50 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 z-50">
-          <div className="bg-white rounded-2xl max-w-full sm:max-w-md w-full max-h-[90vh] overflow-y-auto p-4 sm:p-6 shadow-2xl border border-gray-100 animate-in fade-in zoom-in-95">
-            <div className="flex items-center justify-between pb-3 border-b border-gray-100">
-              <h3 className="text-sm font-bold text-gray-900">Configure Class & Section</h3>
-              <button onClick={() => setShowAddModal(false)} className="text-gray-400 hover:text-gray-600">
+        <div className="fixed inset-0 bg-black/40 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 z-50">
+          <div className="bg-[#FAF7F0] rounded-2xl max-w-full sm:max-w-md w-full max-h-[90vh] overflow-y-auto p-5 sm:p-6 shadow-2xl border border-[#E5DFD0]">
+            <div className="flex items-center justify-between pb-3 border-b border-[#E5DFD0]">
+              <h3 className="font-serif-display text-lg font-bold text-[#1B2A23]">
+                Configure class &amp; section
+              </h3>
+              <button
+                onClick={() => setShowAddModal(false)}
+                className="text-[#647068] hover:text-[#1B2A23]"
+              >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
             <form onSubmit={handleAddClass} className="mt-4 space-y-3.5 text-xs">
               <div>
-                <label className="block font-semibold text-gray-700 mb-1">Class Display Name</label>
+                <label className="block font-semibold text-[#1B2A23] mb-1">Department</label>
+                <select
+                  value={departmentCode}
+                  onChange={(e) => setDepartmentCode(e.target.value)}
+                  className="w-full border border-[#DCD4C1] rounded-xl p-2.5 bg-white"
+                >
+                  {departments.map(d => (
+                    <option key={d.id} value={d.code}>
+                      {d.code} — {d.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="block font-semibold text-[#1B2A23] mb-1">
+                  Class Display Name
+                </label>
                 <input
                   type="text"
                   required
                   value={name}
                   onChange={(e) => setName(e.target.value)}
                   placeholder="e.g. III CSE C"
-                  className="w-full border border-gray-300 rounded-lg p-2 bg-white"
+                  className="w-full border border-[#DCD4C1] rounded-xl p-2.5 bg-white"
                 />
               </div>
 
               <div className="grid grid-cols-3 gap-2">
                 <div>
-                  <label className="block font-semibold text-gray-700 mb-1">Year</label>
+                  <label className="block font-semibold text-[#1B2A23] mb-1">Year</label>
                   <select
                     value={year}
                     onChange={(e) => setYear(Number(e.target.value))}
-                    className="w-full border border-gray-300 rounded-lg p-2 bg-white"
+                    className="w-full border border-[#DCD4C1] rounded-xl p-2.5 bg-white"
                   >
                     <option value={1}>1st Year</option>
                     <option value={2}>2nd Year</option>
@@ -146,18 +223,18 @@ export const ClassesPage: React.FC = () => {
                 </div>
 
                 <div>
-                  <label className="block font-semibold text-gray-700 mb-1">Section</label>
+                  <label className="block font-semibold text-[#1B2A23] mb-1">Section</label>
                   <input
                     type="text"
                     required
                     value={section}
                     onChange={(e) => setSection(e.target.value.toUpperCase())}
-                    className="w-full border border-gray-300 rounded-lg p-2 bg-white"
+                    className="w-full border border-[#DCD4C1] rounded-xl p-2.5 bg-white"
                   />
                 </div>
 
                 <div>
-                  <label className="block font-semibold text-gray-700 mb-1">Semester</label>
+                  <label className="block font-semibold text-[#1B2A23] mb-1">Semester</label>
                   <input
                     type="number"
                     min={1}
@@ -165,37 +242,41 @@ export const ClassesPage: React.FC = () => {
                     required
                     value={semester}
                     onChange={(e) => setSemester(Number(e.target.value))}
-                    className="w-full border border-gray-300 rounded-lg p-2 bg-white"
+                    className="w-full border border-[#DCD4C1] rounded-xl p-2.5 bg-white"
                   />
                 </div>
               </div>
 
               <div>
-                <label className="block font-semibold text-gray-700 mb-1">Permanent Class Coordinator</label>
+                <label className="block font-semibold text-[#1B2A23] mb-1">
+                  Permanent Class Coordinator
+                </label>
                 <select
                   value={permanentCcStaffId}
                   onChange={(e) => setPermanentCcStaffId(e.target.value)}
-                  className="w-full border border-gray-300 rounded-lg p-2 bg-white"
+                  className="w-full border border-[#DCD4C1] rounded-xl p-2.5 bg-white"
                 >
                   {staff.map(s => (
-                    <option key={s.id} value={s.id}>{s.name} ({s.staffId})</option>
+                    <option key={s.id} value={s.id}>
+                      {s.name} ({s.staffId})
+                    </option>
                   ))}
                 </select>
               </div>
 
-              <div className="pt-3 border-t border-gray-100 flex items-center justify-end gap-2">
+              <div className="pt-3 border-t border-[#E5DFD0] flex items-center justify-end gap-2">
                 <button
                   type="button"
                   onClick={() => setShowAddModal(false)}
-                  className="px-3 py-2 text-xs font-semibold text-gray-600 hover:bg-gray-100 rounded-lg"
+                  className="px-4 py-2 text-xs font-semibold border border-[#DCD4C1] bg-white rounded-xl"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
-                  className="px-4 py-2 text-xs font-semibold bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 shadow-sm"
+                  className="px-4 py-2 text-xs font-semibold bg-[#1A5E48] text-white rounded-xl hover:bg-[#134A38]"
                 >
-                  Create Class
+                  Create class
                 </button>
               </div>
             </form>
@@ -205,4 +286,3 @@ export const ClassesPage: React.FC = () => {
     </div>
   );
 };
-

@@ -1,10 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { dbService, getCollegeTodayDate } from '../../services/db';
 import { useAuth } from '../../context/AuthContext';
-import { 
-  CheckSquare, Search, Users, CheckCircle2, UserCheck, 
-  AlertCircle, ShieldCheck, ArrowRight, RotateCcw 
-} from 'lucide-react';
+import { Search, CheckCircle2, ShieldCheck } from 'lucide-react';
 import { AttendanceStatus, SessionType } from '../../types';
 
 export const MarkAttendancePage: React.FC = () => {
@@ -22,14 +19,12 @@ export const MarkAttendancePage: React.FC = () => {
 
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [studentStatuses, setStudentStatuses] = useState<Record<string, AttendanceStatus>>({});
-  const [submittedSessionId, setSubmittedSessionId] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
 
   const students = dbService.getStudents(selectedClassId);
   const activeClass = dbService.getClassById(selectedClassId);
   const activeSubject = subjects.find(s => s.id === selectedSubjectId);
 
-  // Initialize all students as PRESENT by default
   useEffect(() => {
     const initial: Record<string, AttendanceStatus> = {};
     students.forEach(st => {
@@ -41,7 +36,7 @@ export const MarkAttendancePage: React.FC = () => {
   const handleStatusChange = (studentId: string, status: AttendanceStatus) => {
     setStudentStatuses(prev => ({
       ...prev,
-      [studentId]: status
+      [studentId]: status,
     }));
   };
 
@@ -73,7 +68,7 @@ export const MarkAttendancePage: React.FC = () => {
         studentId: st.id,
         regNo: st.regNo,
         studentName: st.name,
-        status: stStatus
+        status: stStatus,
       };
     });
 
@@ -93,15 +88,16 @@ export const MarkAttendancePage: React.FC = () => {
         presentCount: present,
         absentCount: absent,
         odCount: od,
-        leaveCount: leave
+        leaveCount: leave,
       },
       records,
       { id: user.id, name: user.name, role: user.role }
     );
 
     if (res.success) {
-      setSubmittedSessionId(res.session.id);
-      setSuccessMsg(`Attendance for Period ${selectedPeriod} (${activeSubject?.code}) submitted successfully! Snapshot locked & CC notified.`);
+      setSuccessMsg(
+        `Attendance for Period ${selectedPeriod} (${activeSubject?.code}) submitted. Snapshot locked & CC notified.`
+      );
       setTimeout(() => setSuccessMsg(null), 5000);
     }
   };
@@ -112,236 +108,231 @@ export const MarkAttendancePage: React.FC = () => {
     return st.name.toLowerCase().includes(q) || st.regNo.toLowerCase().includes(q);
   });
 
-  // Calculate live counts
   const presentCount = Object.values(studentStatuses).filter(s => s === 'PRESENT').length;
   const absentCount = Object.values(studentStatuses).filter(s => s === 'ABSENT').length;
   const odCount = Object.values(studentStatuses).filter(s => s === 'ON_DUTY').length;
-  const leaveCount = Object.values(studentStatuses).filter(s => s === 'APPROVED_LEAVE').length;
 
   return (
-    <div className="space-y-6">
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <h1 className="text-xl font-bold text-gray-900 flex items-center gap-2">
-            <CheckSquare className="w-5 h-5 text-indigo-600" />
-            <span>Mark Period-Wise Student Attendance</span>
-          </h1>
-          <p className="text-xs text-gray-500 mt-0.5">
-            Subject Faculty Register • Select session details, mark statuses, and submit an immutable period snapshot to the Class Coordinator.
-          </p>
-        </div>
+    <div className="space-y-5 max-w-5xl mx-auto">
+      {/* Header matching 05-Roll-call-P-A-OD.png */}
+      <div>
+        <h1 className="font-serif-display text-2xl sm:text-3xl font-bold text-[#1B2A23]">
+          {activeClass?.name || 'Class'} · Period {selectedPeriod}
+        </h1>
+        <p className="text-xs text-[#647068] mt-1">
+          {activeSubject?.code} · {activeSubject?.name} · {students.length} students · {selectedDate}
+        </p>
       </div>
 
       {successMsg && (
-        <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs flex items-center gap-2 animate-in fade-in">
-          <CheckCircle2 className="w-4 h-4 text-emerald-600 flex-shrink-0" />
-          <span>{successMsg}</span>
+        <div className="p-3.5 rounded-xl bg-[#DCF0E6] border border-[#BBDCCB] text-[#1A5E48] text-xs flex items-center gap-2">
+          <CheckCircle2 className="w-4 h-4 flex-shrink-0" />
+          <span className="font-medium">{successMsg}</span>
         </div>
       )}
 
-      {/* SESSION SELECTION FORM */}
-      <div className="bg-white p-3 sm:p-5 rounded-2xl border border-gray-200 shadow-sm grid grid-cols-1 sm:grid-cols-2 md:grid-cols-5 gap-3 text-xs">
+      {/* Session Selection Bar */}
+      <div className="erp-card p-4 grid grid-cols-1 sm:grid-cols-2 md:grid-cols-5 gap-3 text-xs">
         <div>
-          <label className="block font-bold text-gray-500 uppercase tracking-wider mb-1 text-[10px]">Class & Section</label>
+          <label className="block font-bold text-[#647068] uppercase tracking-wider mb-1 text-[10px]">
+            Class &amp; Section
+          </label>
           <select
             value={selectedClassId}
             onChange={(e) => setSelectedClassId(e.target.value)}
-            className="w-full font-semibold border border-gray-300 rounded-lg p-2 bg-gray-50"
+            className="w-full font-semibold border border-[#DCD4C1] rounded-xl p-2 bg-[#FAF7F0] text-[#1B2A23]"
           >
             {classes.map(c => (
-              <option key={c.id} value={c.id}>{c.name}</option>
+              <option key={c.id} value={c.id}>
+                {c.name} ({c.studentCount ?? 0})
+              </option>
             ))}
           </select>
         </div>
 
         <div>
-          <label className="block font-bold text-gray-500 uppercase tracking-wider mb-1 text-[10px]">Subject Course</label>
+          <label className="block font-bold text-[#647068] uppercase tracking-wider mb-1 text-[10px]">
+            Subject
+          </label>
           <select
             value={selectedSubjectId}
             onChange={(e) => setSelectedSubjectId(e.target.value)}
-            className="w-full font-semibold border border-gray-300 rounded-lg p-2 bg-gray-50"
+            className="w-full font-semibold border border-[#DCD4C1] rounded-xl p-2 bg-[#FAF7F0] text-[#1B2A23]"
           >
             {subjects.map(s => (
-              <option key={s.id} value={s.id}>{s.code} - {s.name}</option>
+              <option key={s.id} value={s.id}>
+                {s.code} · {s.name}
+              </option>
             ))}
           </select>
         </div>
 
         <div>
-          <label className="block font-bold text-gray-500 uppercase tracking-wider mb-1 text-[10px]">Period Slot</label>
+          <label className="block font-bold text-[#647068] uppercase tracking-wider mb-1 text-[10px]">
+            Period
+          </label>
           <select
             value={selectedPeriod}
             onChange={(e) => setSelectedPeriod(Number(e.target.value))}
-            className="w-full font-semibold border border-gray-300 rounded-lg p-2 bg-gray-50"
+            className="w-full font-semibold border border-[#DCD4C1] rounded-xl p-2 bg-[#FAF7F0] text-[#1B2A23]"
           >
             {[1, 2, 3, 4, 5, 6].map(p => (
-              <option key={p} value={p}>Period {p}</option>
+              <option key={p} value={p}>
+                Period {p}
+              </option>
             ))}
           </select>
         </div>
 
         <div>
-          <label className="block font-bold text-gray-500 uppercase tracking-wider mb-1 text-[10px]">Date</label>
+          <label className="block font-bold text-[#647068] uppercase tracking-wider mb-1 text-[10px]">
+            Date
+          </label>
           <input
             type="date"
             value={selectedDate}
             onChange={(e) => setSelectedDate(e.target.value)}
-            className="w-full font-semibold border border-gray-300 rounded-lg p-2 bg-gray-50"
+            className="w-full font-semibold border border-[#DCD4C1] rounded-xl p-2 bg-[#FAF7F0] text-[#1B2A23]"
           />
         </div>
 
-        <div className="sm:col-span-2 md:col-span-1">
-          <label className="block font-bold text-gray-500 uppercase tracking-wider mb-1 text-[10px]">Session Type</label>
+        <div>
+          <label className="block font-bold text-[#647068] uppercase tracking-wider mb-1 text-[10px]">
+            Session Type
+          </label>
           <select
             value={sessionType}
-            onChange={(e) => setSessionType(e.target.value as any)}
-            className="w-full font-semibold border border-gray-300 rounded-lg p-2 bg-gray-50"
+            onChange={(e) => setSessionType(e.target.value as SessionType)}
+            className="w-full font-semibold border border-[#DCD4C1] rounded-xl p-2 bg-[#FAF7F0] text-[#1B2A23]"
           >
             <option value="REGULAR_THEORY">Regular Theory</option>
             <option value="PRACTICAL_LAB">Practical / Lab</option>
-            <option value="INTERNAL_EXAM">Internal Exam (CAT)</option>
+            <option value="INTERNAL_EXAM">Internal Exam</option>
             <option value="SPECIAL_CLASS">Special Class</option>
           </select>
         </div>
       </div>
 
-      {/* LIVE COUNTS & BULK ACTIONS */}
-      <div className="bg-white p-3 sm:p-4 rounded-xl border border-gray-200 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div className="grid grid-cols-4 sm:flex items-center gap-1.5 sm:gap-3 text-xs text-center sm:text-left">
-          <div className="px-2 sm:px-3 py-1.5 rounded-lg bg-gray-100 text-gray-700 font-bold">
-            <span className="text-[10px] sm:text-xs block sm:inline">Total: </span>{students.length}
-          </div>
-          <div className="px-2 sm:px-3 py-1.5 rounded-lg bg-emerald-50 text-emerald-700 border border-emerald-200 font-bold">
-            <span className="text-[10px] sm:text-xs block sm:inline">Present: </span>{presentCount}
-          </div>
-          <div className="px-2 sm:px-3 py-1.5 rounded-lg bg-rose-50 text-rose-700 border border-rose-200 font-bold">
-            <span className="text-[10px] sm:text-xs block sm:inline">Absent: </span>{absentCount}
-          </div>
-          <div className="px-2 sm:px-3 py-1.5 rounded-lg bg-sky-50 text-sky-700 border border-sky-200 font-bold">
-            <span className="text-[10px] sm:text-xs block sm:inline">OD: </span>{odCount}
-          </div>
-          {leaveCount > 0 && (
-            <div className="col-span-4 sm:col-span-1 px-2 sm:px-3 py-1.5 rounded-lg bg-amber-50 text-amber-700 border border-amber-200 font-bold">
-              Leave: {leaveCount}
-            </div>
-          )}
+      {/* 4 Pastel Summary Chips (matching 05-Roll-call-P-A-OD.png) */}
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+        <div className="p-3.5 rounded-2xl bg-[#DCF0E6] border border-[#C3E2D2] text-center">
+          <p className="font-serif-display text-2xl font-bold text-[#1A5E48]">{presentCount}</p>
+          <p className="text-[11px] font-semibold text-[#1A5E48]">Present</p>
+        </div>
+        <div className="p-3.5 rounded-2xl bg-[#F9E4E2] border border-[#EBC0BC] text-center">
+          <p className="font-serif-display text-2xl font-bold text-[#9E2A2B]">{absentCount}</p>
+          <p className="text-[11px] font-semibold text-[#9E2A2B]">Absent</p>
+        </div>
+        <div className="p-3.5 rounded-2xl bg-[#FAF0D4] border border-[#EBDAA8] text-center">
+          <p className="font-serif-display text-2xl font-bold text-[#945F00]">{odCount}</p>
+          <p className="text-[11px] font-semibold text-[#945F00]">On duty</p>
+        </div>
+        <div className="p-3.5 rounded-2xl bg-[#EFE9DC] border border-[#DFD6C2] text-center">
+          <p className="font-serif-display text-2xl font-bold text-[#1B2A23]">{students.length}</p>
+          <p className="text-[11px] font-semibold text-[#536159]">Total</p>
+        </div>
+      </div>
+
+      {/* Search & Bulk Actions */}
+      <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
+        <div className="relative flex-1">
+          <Search className="w-4 h-4 absolute left-3.5 top-2.5 text-[#7A847D]" />
+          <input
+            type="text"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder="Search roll no. or name"
+            className="w-full text-xs border border-[#DCD4C1] rounded-xl pl-10 pr-3 py-2.5 bg-white text-[#1B2A23]"
+          />
         </div>
 
-        <div className="flex items-center gap-2 w-full sm:w-auto">
+        <div className="flex items-center gap-2">
           <button
             type="button"
             onClick={() => handleMarkAll('PRESENT')}
-            className="flex-1 sm:flex-initial px-3 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-xs rounded-lg transition text-center"
+            className="px-4 py-2.5 rounded-xl bg-[#1A5E48] hover:bg-[#134A38] text-white font-semibold text-xs transition"
           >
-            Mark All Present
+            Mark all Present
           </button>
           <button
             type="button"
             onClick={() => handleMarkAll('ABSENT')}
-            className="flex-1 sm:flex-initial px-3 py-2 bg-gray-100 hover:bg-gray-200 text-gray-700 font-semibold text-xs rounded-lg transition text-center"
+            className="px-4 py-2.5 rounded-xl bg-white border border-[#DCD4C1] hover:bg-[#EFE9DC] text-[#1B2A23] font-semibold text-xs transition"
           >
-            Clear / Reset
+            Reset to Absent
           </button>
         </div>
       </div>
 
-      {/* SEARCH BAR */}
-      <div className="relative">
-        <Search className="w-4 h-4 absolute left-3 top-2.5 text-gray-400" />
-        <input
-          type="text"
-          value={searchQuery}
-          onChange={(e) => setSearchQuery(e.target.value)}
-          placeholder="Filter students by name or register number..."
-          className="w-full text-xs border border-gray-300 rounded-xl pl-9 pr-3 py-2 bg-white"
-        />
+      {/* Student Roll Call Cards */}
+      <div className="space-y-2.5">
+        {filteredStudents.map((st, idx) => {
+          const currentStatus = studentStatuses[st.id] || 'PRESENT';
+          return (
+            <div
+              key={st.id}
+              className="erp-card px-4 py-3 flex items-center justify-between gap-3 hover:border-[#C9BFA8] transition"
+            >
+              <div className="min-w-0">
+                <p className="text-[11px] font-mono text-[#647068]">
+                  #{idx + 1} · {st.regNo}
+                </p>
+                <p className="text-sm font-bold text-[#1B2A23] truncate">{st.name}</p>
+              </div>
+
+              <div className="flex items-center gap-1.5 flex-shrink-0">
+                <button
+                  type="button"
+                  onClick={() => handleStatusChange(st.id, 'PRESENT')}
+                  className={`w-10 h-10 rounded-xl text-xs font-bold border transition ${
+                    currentStatus === 'PRESENT'
+                      ? 'bg-[#1A5E48] text-white border-[#1A5E48]'
+                      : 'bg-white text-[#536159] border-[#DCD4C1] hover:bg-[#DCF0E6]'
+                  }`}
+                >
+                  P
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleStatusChange(st.id, 'ABSENT')}
+                  className={`w-10 h-10 rounded-xl text-xs font-bold border transition ${
+                    currentStatus === 'ABSENT'
+                      ? 'bg-[#9E2A2B] text-white border-[#9E2A2B]'
+                      : 'bg-white text-[#536159] border-[#DCD4C1] hover:bg-[#F9E4E2]'
+                  }`}
+                >
+                  A
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleStatusChange(st.id, 'ON_DUTY')}
+                  className={`w-10 h-10 rounded-xl text-xs font-bold border transition ${
+                    currentStatus === 'ON_DUTY'
+                      ? 'bg-[#945F00] text-white border-[#945F00]'
+                      : 'bg-white text-[#536159] border-[#DCD4C1] hover:bg-[#FAF0D4]'
+                  }`}
+                >
+                  OD
+                </button>
+              </div>
+            </div>
+          );
+        })}
       </div>
 
-      {/* STUDENT ATTENDANCE REGISTER LIST */}
-      <div className="bg-white rounded-2xl border border-gray-200 shadow-sm overflow-hidden">
-        <div className="overflow-x-auto w-full">
-          <table className="w-full text-xs text-left">
-            <thead className="bg-gray-50 text-gray-600 font-semibold uppercase tracking-wider border-b border-gray-200">
-              <tr>
-                <th className="py-2.5 px-2 sm:px-3 w-8 sm:w-12 text-center">#</th>
-                <th className="py-2.5 px-2 sm:px-3">Student Info</th>
-                <th className="py-2.5 px-2 sm:px-3 text-right">Status Selection</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-gray-100">
-              {filteredStudents.map((st, idx) => {
-                const currentStatus = studentStatuses[st.id] || 'PRESENT';
-                return (
-                  <tr key={st.id} className="hover:bg-gray-50/70 transition">
-                    <td className="py-2.5 px-2 sm:px-3 text-gray-400 text-center font-sans">{idx + 1}</td>
-                    <td className="py-2.5 px-2 sm:px-3">
-                      <div className="font-bold text-gray-900 text-xs sm:text-sm truncate max-w-[170px] sm:max-w-none">
-                        {st.name}
-                      </div>
-                      <div className="text-[10px] sm:text-xs text-gray-500 font-mono tracking-tight">
-                        {st.regNo}
-                      </div>
-                    </td>
-                    <td className="py-2.5 px-2 sm:px-3 text-right">
-                      <div className="inline-flex rounded-lg border border-gray-200 p-0.5 bg-gray-50 gap-0.5">
-                        <button
-                          type="button"
-                          onClick={() => handleStatusChange(st.id, 'PRESENT')}
-                          className={`w-7 sm:w-8 py-1 rounded text-xs font-bold transition text-center ${
-                            currentStatus === 'PRESENT'
-                              ? 'bg-emerald-600 text-white shadow-xs'
-                              : 'text-gray-500 hover:text-emerald-700'
-                          }`}
-                        >
-                          P
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleStatusChange(st.id, 'ABSENT')}
-                          className={`w-7 sm:w-8 py-1 rounded text-xs font-bold transition text-center ${
-                            currentStatus === 'ABSENT'
-                              ? 'bg-rose-600 text-white shadow-xs'
-                              : 'text-gray-500 hover:text-rose-700'
-                          }`}
-                        >
-                          A
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleStatusChange(st.id, 'ON_DUTY')}
-                          className={`w-7 sm:w-8 py-1 rounded text-xs font-bold transition text-center ${
-                            currentStatus === 'ON_DUTY'
-                              ? 'bg-sky-600 text-white shadow-xs'
-                              : 'text-gray-500 hover:text-sky-700'
-                          }`}
-                        >
-                          OD
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
-
-        {/* BOTTOM SUBMISSION ACTION */}
-        <div className="p-3 sm:p-4 bg-gray-50/80 border-t border-gray-200 flex flex-col sm:flex-row items-center justify-between gap-3">
-          <div className="text-xs text-gray-500 text-center sm:text-left">
-            Submission creates an immutable audit snapshot for {activeClass?.name} • Period {selectedPeriod}.
-          </div>
-          <button
-            onClick={handleSubmit}
-            className="w-full sm:w-auto px-6 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white font-semibold text-xs rounded-xl shadow-md transition flex items-center justify-center gap-2"
-          >
-            <ShieldCheck className="w-4 h-4 flex-shrink-0" />
-            <span>Submit Period Attendance to CC</span>
-          </button>
-        </div>
+      {/* Submit Bar */}
+      <div className="erp-card p-4 flex flex-col sm:flex-row items-center justify-between gap-3">
+        <p className="text-xs text-[#647068]">
+          Immutable snapshot for <strong>{activeClass?.name}</strong> · Period {selectedPeriod}
+        </p>
+        <button
+          onClick={handleSubmit}
+          className="w-full sm:w-auto px-6 py-2.5 rounded-xl bg-[#1A5E48] hover:bg-[#134A38] text-white font-semibold text-xs transition inline-flex items-center justify-center gap-2"
+        >
+          <ShieldCheck className="w-4 h-4" />
+          <span>Submit period attendance</span>
+        </button>
       </div>
     </div>
   );
 };
-
