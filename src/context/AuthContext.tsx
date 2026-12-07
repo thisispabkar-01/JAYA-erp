@@ -1,14 +1,15 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
 import { UserProfile, UserRole } from '../types';
-import { dbService } from '../services/db';
+import { dbService, getCollegeTodayDate } from '../services/db';
+import { PRINCIPAL_PROFILE } from '../data/seedData';
 
 interface AuthContextType {
   user: UserProfile | null;
   activeRole: UserRole | 'CC';
   isAuthenticated: boolean;
   isLoading: boolean;
-  login: (identifierOrEmail: string, password?: string) => Promise<{ success: boolean; error?: string }>;
-  quickLoginAs: (role: 'HOD' | 'STAFF' | 'CC' | 'STUDENT') => void;
+  login: (identifierOrEmail: string, password?: string) => Promise<{ success: boolean; error?: string; role?: UserRole }>;
+  quickLoginAs: (role: 'PRINCIPAL' | 'HOD' | 'STAFF' | 'CC' | 'STUDENT') => void;
   switchActivePortal: (portal: UserRole | 'CC') => void;
   logout: () => void;
 }
@@ -50,38 +51,69 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     localStorage.setItem(ACTIVE_PORTAL_KEY, activeRole);
   }, [activeRole]);
 
-  const login = async (identifierOrEmail: string, password?: string): Promise<{ success: boolean; error?: string }> => {
+  const login = async (identifierOrEmail: string, password?: string): Promise<{ success: boolean; error?: string; role?: UserRole }> => {
     setIsLoading(true);
     const cleaned = identifierOrEmail.trim().toLowerCase();
 
-    // 1. Check HOD
-    if (cleaned === 'hod001' || cleaned.includes('hod') || cleaned === 'hod_cse@college.edu') {
-      const profile: UserProfile = {
-        id: 'staff-hod-01',
-        email: 'hod_cse@college.edu',
-        name: 'Dr. K. Ramesh',
-        role: 'HOD',
-        identifier: 'HOD001',
-        departmentId: 'dept-cse',
-        departmentCode: 'CSE',
-        phone: '9840123456'
-      };
-      setUser(profile);
-      setActiveRole('HOD');
+    // 1. Check Principal
+    if (cleaned === 'prin001' || cleaned === 'principal' || cleaned === 'principal@college.edu') {
+      setUser(PRINCIPAL_PROFILE);
+      setActiveRole('PRINCIPAL');
       setIsLoading(false);
-      return { success: true };
+      return { success: true, role: 'PRINCIPAL' };
     }
 
-    // 2. Check Staff / CC
+    // 2. Check HOD / Staff / CC
     const staffList = dbService.getStaff();
-    const matchedStaff = staffList.find(s => 
-      s.staffId.toLowerCase() === cleaned || 
-      s.email.toLowerCase() === cleaned
-    );
+    const matchedStaff = staffList.find(s => {
+      const sid = s.staffId.toLowerCase();
+      const mail = s.email.toLowerCase();
+      if (sid === cleaned || mail === cleaned) return true;
+      // Allow flexible aliases like "hod_cse", "hod-it", "hod_it", "hod-me-cse"
+      if (s.isHOD) {
+        const deptSlug = s.departmentCode.toLowerCase();
+        if (
+          cleaned === `hod_${deptSlug}` ||
+          cleaned === `hod-${deptSlug}` ||
+          cleaned === `hod_${deptSlug.replace(/-/g, '_')}`
+        ) {
+          return true;
+        }
+      }
+      return false;
+    });
 
     if (matchedStaff) {
+      if (matchedStaff.isHOD) {
+        const profile: UserProfile = {
+          id: matchedStaff.id,
+          email: matchedStaff.email,
+          name: matchedStaff.name,
+          role: 'HOD',
+          identifier: matchedStaff.staffId,
+          departmentId: matchedStaff.departmentId,
+          departmentCode: matchedStaff.departmentCode,
+          phone: matchedStaff.phone
+        };
+        setUser(profile);
+        setActiveRole('HOD');
+        setIsLoading(false);
+        return { success: true, role: 'HOD' };
+      }
+
+      const today = getCollegeTodayDate();
       const classes = dbService.getClasses();
-      const ccClasses = classes.filter(c => c.permanentCcStaffId === matchedStaff.id);
+      const permCcClasses = classes.filter(c => c.permanentCcStaffId === matchedStaff.id);
+      const tempCcAssignments = dbService
+        .getTemporaryCCAssignments()
+        .filter(t => t.temporaryCcStaffId === matchedStaff.id && t.isActive && t.startDate <= today && t.endDate >= today);
+      const tempCcClasses = tempCcAssignments
+        .map(t => classes.find(c => c.id === t.classId))
+        .filter((c): c is NonNullable<typeof c> => Boolean(c));
+
+      const ccClassMap = new Map<string, (typeof classes)[number]>();
+      [...permCcClasses, ...tempCcClasses].forEach(c => ccClassMap.set(c.id, c));
+      const ccClasses = Array.from(ccClassMap.values());
       const isCC = ccClasses.length > 0;
 
       const profile: UserProfile = {
@@ -100,7 +132,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setUser(profile);
       setActiveRole('STAFF');
       setIsLoading(false);
-      return { success: true };
+      return { success: true, role: 'STAFF' };
     }
 
     // 3. Check Student
@@ -124,27 +156,29 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setUser(profile);
       setActiveRole('STUDENT');
       setIsLoading(false);
-      return { success: true };
+      return { success: true, role: 'STUDENT' };
     }
 
     setIsLoading(false);
     return { 
       success: false, 
-      error: 'Invalid credentials. Please enter a valid Staff ID, Student Register Number, or Institutional Email.' 
+      error: 'Invalid credentials. Please enter a valid Principal ID (PRIN001), HOD ID, Staff ID, Student Register Number, or Institutional Email.' 
     };
   };
 
-  const quickLoginAs = (role: 'HOD' | 'STAFF' | 'CC' | 'STUDENT') => {
-    if (role === 'HOD') {
+  const quickLoginAs = (role: 'PRINCIPAL' | 'HOD' | 'STAFF' | 'CC' | 'STUDENT') => {
+    if (role === 'PRINCIPAL') {
+      login('prin001');
+    } else if (role === 'HOD') {
       login('hod001');
     } else if (role === 'STAFF') {
-      login('staff002'); // Dr. P. Priya (Subject Staff)
+      login('staff002');
       setActiveRole('STAFF');
     } else if (role === 'CC') {
-      login('staff001'); // Prof. S. Karthikeyan (CC of III CSE A)
+      login('staff001');
       setActiveRole('CC');
     } else if (role === 'STUDENT') {
-      login('110824104031'); // Karthick J (Student)
+      login('110824104031');
       setActiveRole('STUDENT');
     }
   };

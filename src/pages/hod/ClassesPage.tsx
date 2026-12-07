@@ -1,31 +1,48 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { dbService } from '../../services/db';
 import { useAuth } from '../../context/AuthContext';
 import { Plus, CheckCircle2, X } from 'lucide-react';
 
 export const ClassesPage: React.FC = () => {
   const { user } = useAuth();
+  const isPrincipal = user?.role === 'PRINCIPAL';
   const [refreshTick, setRefreshTick] = useState(0);
-  const classes = dbService.getClasses();
-  const departments = dbService.getDepartments();
-  const staff = dbService.getStaff();
-  const students = dbService.getStudents();
 
+  const departments = useMemo(() => dbService.getDepartments(), [refreshTick]);
   const [selectedYear, setSelectedYear] = useState<string>('ALL');
-  const [selectedDept, setSelectedDept] = useState<string>('ALL');
+  const [selectedDept, setSelectedDept] = useState<string>(
+    isPrincipal ? 'ALL' : user?.departmentCode || 'CSE'
+  );
+
+  const deptScope = isPrincipal ? selectedDept : user?.departmentCode || 'CSE';
+  const classes = useMemo(
+    () => (deptScope === 'ALL' ? dbService.getClasses() : dbService.getClasses(deptScope)),
+    [deptScope, refreshTick]
+  );
+  const students = useMemo(
+    () => (deptScope === 'ALL' ? dbService.getStudents() : dbService.getStudents(undefined, deptScope)),
+    [deptScope, refreshTick]
+  );
+
   const [showAddModal, setShowAddModal] = useState(false);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
 
   const [name, setName] = useState('');
-  const [departmentCode, setDepartmentCode] = useState('CSE');
+  const [departmentCode, setDepartmentCode] = useState(
+    isPrincipal ? 'CSE' : user?.departmentCode || 'CSE'
+  );
   const [year, setYear] = useState(3);
   const [section, setSection] = useState('A');
   const [semester, setSemester] = useState(5);
-  const [permanentCcStaffId, setPermanentCcStaffId] = useState(staff[1]?.id || '');
+
+  const modalDeptStaff = useMemo(
+    () => dbService.getStaff(isPrincipal ? departmentCode : user?.departmentCode || 'CSE'),
+    [isPrincipal, departmentCode, user?.departmentCode, refreshTick]
+  );
+  const [permanentCcStaffId, setPermanentCcStaffId] = useState('');
 
   const filteredClasses = classes.filter(c => {
     if (selectedYear !== 'ALL' && c.year !== Number(selectedYear)) return false;
-    if (selectedDept !== 'ALL' && c.departmentCode !== selectedDept) return false;
     return true;
   });
 
@@ -33,8 +50,10 @@ export const ClassesPage: React.FC = () => {
     e.preventDefault();
     if (!user) return;
 
-    const permanentCc = dbService.getStaffById(permanentCcStaffId);
-    const dept = departments.find(d => d.code === departmentCode) || departments[0];
+    const targetDeptCode = isPrincipal ? departmentCode : user.departmentCode || 'CSE';
+    const chosenCcId = permanentCcStaffId || modalDeptStaff.find(s => !s.isHOD)?.id || modalDeptStaff[0]?.id || '';
+    const permanentCc = dbService.getStaffById(chosenCcId);
+    const dept = departments.find(d => d.code === targetDeptCode) || departments[0];
 
     dbService.addClass(
       {
@@ -46,7 +65,7 @@ export const ClassesPage: React.FC = () => {
         semester,
         academicYearId: 'ay-2026-2027',
         academicYearName: '2026-2027',
-        permanentCcStaffId,
+        permanentCcStaffId: chosenCcId,
         permanentCcStaffName: permanentCc?.name || 'Class Coordinator',
         studentCount: 0,
         isActive: true,
@@ -56,6 +75,7 @@ export const ClassesPage: React.FC = () => {
 
     setSuccessMsg(`Class "${name}" configured with Permanent CC ${permanentCc?.name}.`);
     setShowAddModal(false);
+    setName('');
     setRefreshTick(t => t + 1);
     setTimeout(() => setSuccessMsg(null), 4000);
   };
@@ -65,15 +85,23 @@ export const ClassesPage: React.FC = () => {
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
         <div>
           <h1 className="font-serif-display text-2xl sm:text-3xl font-bold text-[#1B2A23]">
-            Departments &amp; classes
+            {isPrincipal ? 'Departments & classes' : `${user?.departmentCode || 'Department'} classes & sections`}
           </h1>
           <p className="text-xs text-[#647068] mt-1">
-            {departments.length} departments · {classes.length} active sections across Years 1–4
+            {isPrincipal
+              ? `${departments.length} departments · ${classes.length} active sections across Years 1–4`
+              : `${classes.length} active sections in ${user?.departmentCode || 'department'} · ${students.length} students`}
           </p>
         </div>
 
         <button
-          onClick={() => setShowAddModal(true)}
+          onClick={() => {
+            const initialDept = isPrincipal ? (selectedDept !== 'ALL' ? selectedDept : 'CSE') : user?.departmentCode || 'CSE';
+            setDepartmentCode(initialDept);
+            const firstFac = dbService.getStaff(initialDept).find(s => !s.isHOD);
+            setPermanentCcStaffId(firstFac?.id || '');
+            setShowAddModal(true);
+          }}
           className="px-4 py-2 rounded-xl bg-[#E5A93C] hover:bg-[#D69A2D] text-[#1B2A23] font-bold text-xs transition inline-flex items-center gap-1.5"
         >
           <Plus className="w-4 h-4" />
@@ -103,18 +131,20 @@ export const ClassesPage: React.FC = () => {
             <option value="4">4th Year</option>
           </select>
 
-          <select
-            value={selectedDept}
-            onChange={(e) => setSelectedDept(e.target.value)}
-            className="text-xs font-semibold border border-[#DCD4C1] rounded-xl px-3.5 py-2 bg-white text-[#1B2A23]"
-          >
-            <option value="ALL">All Departments ({departments.length})</option>
-            {departments.map(d => (
-              <option key={d.id} value={d.code}>
-                {d.code} — {d.name}
-              </option>
-            ))}
-          </select>
+          {isPrincipal && (
+            <select
+              value={selectedDept}
+              onChange={(e) => setSelectedDept(e.target.value)}
+              className="text-xs font-semibold border border-[#DCD4C1] rounded-xl px-3.5 py-2 bg-white text-[#1B2A23]"
+            >
+              <option value="ALL">All Departments ({departments.length})</option>
+              {departments.map(d => (
+                <option key={d.id} value={d.code}>
+                  {d.code} — {d.name} {d.hodName ? `(HOD: ${d.hodName})` : ''}
+                </option>
+              ))}
+            </select>
+          )}
         </div>
 
         <span className="text-xs font-semibold text-[#647068]">
@@ -122,7 +152,7 @@ export const ClassesPage: React.FC = () => {
         </span>
       </div>
 
-      {/* Cards Grid (matching 36-Super-admin-Departments.png) */}
+      {/* Cards Grid */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4" key={refreshTick}>
         {filteredClasses.map(c => {
           const count = students.filter(s => s.classId === c.id).length;
@@ -178,20 +208,27 @@ export const ClassesPage: React.FC = () => {
             </div>
 
             <form onSubmit={handleAddClass} className="mt-4 space-y-3.5 text-xs">
-              <div>
-                <label className="block font-semibold text-[#1B2A23] mb-1">Department</label>
-                <select
-                  value={departmentCode}
-                  onChange={(e) => setDepartmentCode(e.target.value)}
-                  className="w-full border border-[#DCD4C1] rounded-xl p-2.5 bg-white"
-                >
-                  {departments.map(d => (
-                    <option key={d.id} value={d.code}>
-                      {d.code} — {d.name}
-                    </option>
-                  ))}
-                </select>
-              </div>
+              {isPrincipal && (
+                <div>
+                  <label className="block font-semibold text-[#1B2A23] mb-1">Department</label>
+                  <select
+                    value={departmentCode}
+                    onChange={(e) => {
+                      const next = e.target.value;
+                      setDepartmentCode(next);
+                      const firstFac = dbService.getStaff(next).find(s => !s.isHOD);
+                      setPermanentCcStaffId(firstFac?.id || '');
+                    }}
+                    className="w-full border border-[#DCD4C1] rounded-xl p-2.5 bg-white"
+                  >
+                    {departments.map(d => (
+                      <option key={d.id} value={d.code}>
+                        {d.code} — {d.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
 
               <div>
                 <label className="block font-semibold text-[#1B2A23] mb-1">
@@ -202,7 +239,7 @@ export const ClassesPage: React.FC = () => {
                   required
                   value={name}
                   onChange={(e) => setName(e.target.value)}
-                  placeholder="e.g. III CSE C"
+                  placeholder={`e.g. III ${isPrincipal ? departmentCode : user?.departmentCode} C`}
                   className="w-full border border-[#DCD4C1] rounded-xl p-2.5 bg-white"
                 />
               </div>
@@ -256,7 +293,7 @@ export const ClassesPage: React.FC = () => {
                   onChange={(e) => setPermanentCcStaffId(e.target.value)}
                   className="w-full border border-[#DCD4C1] rounded-xl p-2.5 bg-white"
                 >
-                  {staff.map(s => (
+                  {modalDeptStaff.map(s => (
                     <option key={s.id} value={s.id}>
                       {s.name} ({s.staffId})
                     </option>

@@ -4,7 +4,7 @@ import {
   StudentLeaveRequest, TemporaryCCAssignment, AttendanceSession, 
   AttendanceRecord, AttendanceStatus, ClassDailyReport, AttendanceCorrection, 
   ExaminationSchedule, PracticalSession, AcademicCalendarEvent, 
-  NotificationItem, AuditLog, UserRole
+  NotificationItem, AuditLog, UserRole, SystemSettings
 } from '../types';
 import { 
   INITIAL_DEPARTMENTS, INITIAL_ACADEMIC_YEARS, INITIAL_CLASSES, 
@@ -19,7 +19,7 @@ import {
   StudentMappingInput,
 } from '../utils/studentMapper';
 
-const CURRENT_SEED_VERSION = 'v2_excel_mapped_2026';
+const CURRENT_SEED_VERSION = 'v3_multi_dept_hod_principal_2026';
 
 const STORAGE_KEYS = {
   SEED_VERSION: 'erp_seed_version',
@@ -43,6 +43,15 @@ const STORAGE_KEYS = {
   CALENDAR: 'erp_calendar_events',
   NOTIFICATIONS: 'erp_notifications',
   AUDIT_LOGS: 'erp_audit_logs',
+  SETTINGS: 'erp_system_settings',
+};
+
+const DEFAULT_SETTINGS: SystemSettings = {
+  minAttendance: 75,
+  timezone: 'Asia/Kolkata',
+  periodsPerDay: 6,
+  autoLockHours: 24,
+  enableODInPercentage: true,
 };
 
 // Safe JSON storage helper
@@ -65,13 +74,57 @@ function saveToStorage<T>(key: string, data: T): void {
   }
 }
 
-// Current Date in Asia/Kolkata (YYYY-MM-DD)
-export function getCollegeTodayDate(): string {
-  const d = new Date();
+export function formatLocalDate(d: Date): string {
   const year = d.getFullYear();
   const month = String(d.getMonth() + 1).padStart(2, '0');
   const day = String(d.getDate()).padStart(2, '0');
   return `${year}-${month}-${day}`;
+}
+
+// Current Date in Asia/Kolkata (YYYY-MM-DD)
+export function getCollegeTodayDate(): string {
+  return formatLocalDate(new Date());
+}
+
+// Safe local YYYY-MM-DD day of week: 1 = Monday ... 5 = Friday, 6 = Saturday, 7 = Sunday
+export function getDayOfWeekFromDate(dateStr: string): number {
+  const parts = String(dateStr || '').split('-').map(Number);
+  if (parts.length !== 3 || parts.some(Number.isNaN)) {
+    return new Date().getDay() || 7;
+  }
+  const dt = new Date(parts[0], parts[1] - 1, parts[2]);
+  return dt.getDay() || 7;
+}
+
+// Returns Mon (1) .. Fri (5) YYYY-MM-DD dates for the week containing dateStr
+export function getWeekDatesForDate(dateStr: string): Record<number, string> {
+  const parts = String(dateStr || '').split('-').map(Number);
+  const base =
+    parts.length === 3 && !parts.some(Number.isNaN)
+      ? new Date(parts[0], parts[1] - 1, parts[2])
+      : new Date();
+  const dow = base.getDay() || 7; // 1..7
+  const monday = new Date(base);
+  monday.setDate(base.getDate() - (dow - 1));
+
+  const result: Record<number, string> = {};
+  for (let i = 0; i < 5; i++) {
+    const d = new Date(monday);
+    d.setDate(monday.getDate() + i);
+    result[i + 1] = formatLocalDate(d);
+  }
+  return result;
+}
+
+// Check if a StaffLeave covers a specific periodNumber (1..6)
+function leaveCoversPeriod(leave: StaffLeave, periodNumber: number): boolean {
+  if (leave.duration === 'FULL_DAY') return true;
+  if (leave.duration === 'HALF_DAY_FN') return periodNumber >= 1 && periodNumber <= 3;
+  if (leave.duration === 'HALF_DAY_AN') return periodNumber >= 4 && periodNumber <= 6;
+  if (leave.duration === 'SELECTED_PERIODS') {
+    return Boolean(leave.selectedPeriods && leave.selectedPeriods.includes(periodNumber));
+  }
+  return false;
 }
 
 // Global in-memory & persistent cache
@@ -96,6 +149,7 @@ class ERPDatabaseService {
   private calendarEvents: AcademicCalendarEvent[] = loadFromStorage(STORAGE_KEYS.CALENDAR, INITIAL_CALENDAR_EVENTS);
   private notifications: NotificationItem[] = loadFromStorage(STORAGE_KEYS.NOTIFICATIONS, INITIAL_NOTIFICATIONS);
   private auditLogs: AuditLog[] = loadFromStorage(STORAGE_KEYS.AUDIT_LOGS, []);
+  private settings: SystemSettings = loadFromStorage(STORAGE_KEYS.SETTINGS, DEFAULT_SETTINGS);
 
   constructor() {
     this.migrateSeedDataIfNeeded();
@@ -118,7 +172,7 @@ class ERPDatabaseService {
   }
 
   /**
-   * Upgrades stale v1 localStorage caches where students across years 1..4 were mixed into III CSE A.
+   * Upgrades stale localStorage caches to multi-department HOD & Principal seed data.
    */
   private migrateSeedDataIfNeeded(): void {
     try {
@@ -130,6 +184,16 @@ class ERPDatabaseService {
       const customDepts = this.departments.filter(d => !deptIds.has(d.id));
       this.departments = [...INITIAL_DEPARTMENTS, ...customDepts];
 
+      // Merge staff (seed HODs + dept faculty + any custom staff)
+      const seedStaffIds = new Set(INITIAL_STAFF.map(s => s.id));
+      const customStaff = this.staff.filter(s => !seedStaffIds.has(s.id));
+      this.staff = [...INITIAL_STAFF, ...customStaff];
+
+      // Merge subjects (seed dept subjects + any custom subjects)
+      const seedSubjectIds = new Set(INITIAL_SUBJECTS.map(s => s.id));
+      const customSubjects = this.subjects.filter(s => !seedSubjectIds.has(s.id));
+      this.subjects = [...INITIAL_SUBJECTS, ...customSubjects];
+
       // Merge classes (seed + any custom)
       const classKeys = new Set(
         INITIAL_CLASSES.map(c => `${c.departmentCode.toUpperCase()}-${c.year}-${c.section.toUpperCase()}`)
@@ -137,7 +201,27 @@ class ERPDatabaseService {
       const customClasses = this.classes.filter(
         c => !classKeys.has(`${c.departmentCode.toUpperCase()}-${c.year}-${c.section.toUpperCase()}`)
       );
-      this.classes = [...INITIAL_CLASSES, ...customClasses];
+      // Preserve any custom CC assignments on existing classes while updating non-CSE defaults
+      const existingClassMap = new Map(this.classes.map(c => [c.id, c]));
+      const mergedInitialClasses = INITIAL_CLASSES.map(ic => {
+        const prev = existingClassMap.get(ic.id);
+        if (prev && prev.permanentCcStaffId && prev.permanentCcStaffId !== 'staff-01') {
+          return {
+            ...ic,
+            permanentCcStaffId: prev.permanentCcStaffId,
+            permanentCcStaffName: prev.permanentCcStaffName,
+          };
+        }
+        return ic;
+      });
+      this.classes = [...mergedInitialClasses, ...customClasses];
+
+      // Merge starter timetables for classes that don't have entries yet
+      const classesWithTimetable = new Set(this.timetable.map(t => t.classId));
+      const missingTimetableEntries = INITIAL_TIMETABLE.filter(t => !classesWithTimetable.has(t.classId));
+      if (missingTimetableEntries.length > 0) {
+        this.timetable = [...this.timetable, ...missingTimetableEntries];
+      }
 
       // Keep authoritative Excel-mapped students and re-map any extra user-added students
       const seedRegSet = new Set(INITIAL_STUDENTS.map(s => s.regNo.toUpperCase()));
@@ -173,7 +257,10 @@ class ERPDatabaseService {
 
       this.syncClassStudentCounts();
       saveToStorage(STORAGE_KEYS.DEPARTMENTS, this.departments);
+      saveToStorage(STORAGE_KEYS.STAFF, this.staff);
+      saveToStorage(STORAGE_KEYS.SUBJECTS, this.subjects);
       saveToStorage(STORAGE_KEYS.CLASSES, this.classes);
+      saveToStorage(STORAGE_KEYS.TIMETABLE, this.timetable);
       saveToStorage(STORAGE_KEYS.STUDENTS, this.students);
 
       // Refresh auto-seeded daily sessions if they were initialized with old mixed student counts
@@ -290,13 +377,18 @@ class ERPDatabaseService {
     entityId: string,
     previousValue?: any,
     newValue?: any,
-    reason?: string
+    reason?: string,
+    departmentCode?: string
   ): void {
+    const derivedDept =
+      departmentCode ||
+      (userRole === 'PRINCIPAL' ? 'ALL' : this.getStaffById(userId)?.departmentCode || this.students.find(s => s.id === userId)?.departmentCode);
     const entry: AuditLog = {
       id: `audit-${Date.now()}-${Math.random().toString(36).substr(2, 5)}`,
       userId,
       userName,
       userRole,
+      ...(derivedDept ? { departmentCode: derivedDept } : {}),
       action,
       entityType,
       entityId,
@@ -309,8 +401,27 @@ class ERPDatabaseService {
     saveToStorage(STORAGE_KEYS.AUDIT_LOGS, this.auditLogs);
   }
 
-  getAuditLogs(): AuditLog[] {
+  getAuditLogs(departmentCode?: string): AuditLog[] {
+    if (departmentCode && departmentCode !== 'ALL') {
+      return this.auditLogs.filter(l => l.departmentCode === departmentCode);
+    }
     return [...this.auditLogs];
+  }
+
+  // --- SYSTEM SETTINGS ---
+  getSystemSettings(): SystemSettings {
+    return { ...this.settings };
+  }
+
+  saveSystemSettings(
+    next: SystemSettings,
+    actor: { id: string; name: string; role: UserRole }
+  ): SystemSettings {
+    const prev = { ...this.settings };
+    this.settings = { ...next };
+    saveToStorage(STORAGE_KEYS.SETTINGS, this.settings);
+    this.logAudit(actor.id, actor.name, actor.role, 'UPDATE_SETTINGS', 'SystemSettings', 'global', prev, this.settings);
+    return { ...this.settings };
   }
 
   // --- NOTIFICATIONS ---
@@ -395,10 +506,17 @@ class ERPDatabaseService {
 
   // --- STAFF ---
   getStaff(departmentCode?: string): Staff[] {
-    if (departmentCode) {
+    if (departmentCode && departmentCode !== 'ALL') {
       return this.staff.filter(s => s.departmentCode === departmentCode);
     }
     return [...this.staff];
+  }
+
+  getDepartmentHod(departmentCodeOrId?: string): Staff | undefined {
+    if (!departmentCodeOrId) return this.staff.find(s => s.isHOD);
+    return this.staff.find(
+      s => s.isHOD && (s.departmentCode === departmentCodeOrId || s.departmentId === departmentCodeOrId)
+    );
   }
 
   getStaffById(staffId: string): Staff | undefined {
@@ -411,14 +529,22 @@ class ERPDatabaseService {
       ...member
     };
     this.staff.push(s);
+    if (s.isHOD) {
+      const dept = this.departments.find(d => d.id === s.departmentId || d.code === s.departmentCode);
+      if (dept) {
+        dept.hodId = s.id;
+        dept.hodName = s.name;
+        saveToStorage(STORAGE_KEYS.DEPARTMENTS, this.departments);
+      }
+    }
     saveToStorage(STORAGE_KEYS.STAFF, this.staff);
-    this.logAudit(actor.id, actor.name, actor.role, 'CREATE_STAFF', 'Staff', s.id, null, s);
+    this.logAudit(actor.id, actor.name, actor.role, 'CREATE_STAFF', 'Staff', s.id, null, s, undefined, s.departmentCode);
     return s;
   }
 
   // --- SUBJECTS ---
   getSubjects(departmentId?: string): Subject[] {
-    if (departmentId) {
+    if (departmentId && departmentId !== 'ALL') {
       return this.subjects.filter(s => s.departmentId === departmentId);
     }
     return [...this.subjects];
@@ -431,16 +557,21 @@ class ERPDatabaseService {
     };
     this.subjects.push(s);
     saveToStorage(STORAGE_KEYS.SUBJECTS, this.subjects);
-    this.logAudit(actor.id, actor.name, actor.role, 'CREATE_SUBJECT', 'Subject', s.id, null, s);
+    const deptCode = this.departments.find(d => d.id === s.departmentId)?.code;
+    this.logAudit(actor.id, actor.name, actor.role, 'CREATE_SUBJECT', 'Subject', s.id, null, s, undefined, deptCode);
     return s;
   }
 
   // --- STUDENTS ---
-  getStudents(classId?: string): Student[] {
-    if (classId) {
-      return this.students.filter(s => s.classId === classId);
+  getStudents(classId?: string, departmentCode?: string): Student[] {
+    let list = this.students;
+    if (departmentCode && departmentCode !== 'ALL') {
+      list = list.filter(s => s.departmentCode === departmentCode);
     }
-    return [...this.students];
+    if (classId && classId !== 'ALL') {
+      list = list.filter(s => s.classId === classId);
+    }
+    return [...list];
   }
 
   getStudentByRegNo(regNo: string): Student | undefined {
@@ -597,82 +728,141 @@ class ERPDatabaseService {
     return this.exceptions.filter(e => e.date === date && (!classId || e.classId === classId));
   }
 
+  getTimetableExceptionsForDates(dates: string[], classId?: string): TimetableException[] {
+    const dateSet = new Set(dates);
+    return this.exceptions.filter(e => dateSet.has(e.date) && (!classId || e.classId === classId));
+  }
+
+  getTimetableExceptionsForStaff(dates: string[], staffId: string): TimetableException[] {
+    const dateSet = new Set(dates);
+    return this.exceptions.filter(
+      e => dateSet.has(e.date) && (e.replacementStaffId === staffId || e.originalStaffId === staffId)
+    );
+  }
+
   // Timetable Conflict Validator
   validateTimetableSubstitution(
     date: string,
     dayOfWeek: number,
     periodNumber: number,
     targetClassId: string,
-    replacementStaffId: string
+    replacementStaffId: string,
+    changeType: TimetableChangeType = 'TEMPORARY_SUBSTITUTION',
+    originalStaffId?: string
   ): { valid: boolean; conflictMessage?: string } {
-    // 1. Check if replacement staff is on approved leave
-    const onLeave = this.staffLeaves.some(l => 
-      l.staffId === replacementStaffId &&
-      l.status === 'APPROVED' &&
-      l.startDate <= date && 
-      l.endDate >= date &&
-      (l.duration === 'FULL_DAY' || (l.selectedPeriods && l.selectedPeriods.includes(periodNumber)))
-    );
-    if (onLeave) {
-      const staffMember = this.getStaffById(replacementStaffId);
+    if (changeType === 'CANCELLED_CLASS') {
+      return { valid: true };
+    }
+
+    if (!replacementStaffId) {
       return {
         valid: false,
-        conflictMessage: `Conflict: ${staffMember?.name || 'Selected staff'} is on approved leave on ${date}!`
+        conflictMessage: 'Please select a replacement faculty member.'
       };
     }
 
+    if (changeType === 'TEMPORARY_SUBSTITUTION' && originalStaffId && replacementStaffId === originalStaffId) {
+      const sameStaff = this.getStaffById(replacementStaffId);
+      return {
+        valid: false,
+        conflictMessage: `${sameStaff?.name || 'Selected staff'} is already the scheduled faculty for this slot. Choose an alternative faculty member.`
+      };
+    }
+
+    // 1. Check if replacement staff is on approved leave (only for date-bound changes)
+    if (changeType !== 'PERMANENT_MODIFICATION') {
+      const onLeave = this.staffLeaves.some(l =>
+        l.staffId === replacementStaffId &&
+        l.status === 'APPROVED' &&
+        l.startDate <= date &&
+        l.endDate >= date &&
+        leaveCoversPeriod(l, periodNumber)
+      );
+      if (onLeave) {
+        const staffMember = this.getStaffById(replacementStaffId);
+        return {
+          valid: false,
+          conflictMessage: `Conflict: ${staffMember?.name || 'Selected staff'} is on approved leave on ${date}!`
+        };
+      }
+    }
+
     // 2. Check if replacement staff has another scheduled class in permanent timetable
-    const scheduledOtherClass = this.timetable.find(t => 
+    const scheduledOtherClass = this.timetable.find(t =>
       t.staffId === replacementStaffId &&
       t.dayOfWeek === dayOfWeek &&
       t.periodNumber === periodNumber &&
       t.classId !== targetClassId
     );
     if (scheduledOtherClass) {
-      const otherClass = this.getClassById(scheduledOtherClass.classId);
-      return {
-        valid: false,
-        conflictMessage: `Conflict: Replacement staff is already scheduled to teach ${otherClass?.name || 'another class'} at Period ${periodNumber}!`
-      };
+      // If date-bound substitution, check if that other class slot was cancelled or reassigned on that exact date
+      const freedOnDate =
+        changeType !== 'PERMANENT_MODIFICATION' &&
+        this.exceptions.some(e =>
+          e.date === date &&
+          e.classId === scheduledOtherClass.classId &&
+          e.periodNumber === periodNumber &&
+          (e.changeType === 'CANCELLED_CLASS' ||
+            (e.originalStaffId === replacementStaffId && e.replacementStaffId && e.replacementStaffId !== replacementStaffId))
+        );
+
+      if (!freedOnDate) {
+        const otherClass = this.getClassById(scheduledOtherClass.classId);
+        return {
+          valid: false,
+          conflictMessage: `Conflict: Replacement staff is already scheduled to teach ${otherClass?.name || 'another class'} at Period ${periodNumber}!`
+        };
+      }
     }
 
-    // 3. Check if replacement staff is already substituting in another exception
-    const alreadySubbing = this.exceptions.find(e => 
-      e.date === date &&
-      e.periodNumber === periodNumber &&
-      e.replacementStaffId === replacementStaffId &&
-      e.classId !== targetClassId
-    );
-    if (alreadySubbing) {
-      return {
-        valid: false,
-        conflictMessage: `Conflict: Staff is already assigned as a substitute in another class at Period ${periodNumber} on this date!`
-      };
+    // 3. Check if replacement staff is already substituting in another exception on that date
+    if (changeType !== 'PERMANENT_MODIFICATION') {
+      const alreadySubbing = this.exceptions.find(e =>
+        e.date === date &&
+        e.periodNumber === periodNumber &&
+        e.replacementStaffId === replacementStaffId &&
+        e.changeType !== 'CANCELLED_CLASS' &&
+        e.classId !== targetClassId
+      );
+      if (alreadySubbing) {
+        const subCls = this.getClassById(alreadySubbing.classId);
+        return {
+          valid: false,
+          conflictMessage: `Conflict: Staff is already assigned as a substitute in ${subCls?.name || 'another class'} at Period ${periodNumber} on ${date}!`
+        };
+      }
     }
 
     return { valid: true };
   }
 
-  // Get live availability status of all staff members for a specific day and period
+  // Get live availability status of staff members for a specific date, day, and period
   getAvailableSubstitutes(
     date: string,
     dayOfWeek: number,
     periodNumber: number,
-    targetClassId: string
+    targetClassId: string,
+    departmentCode?: string
   ): {
     staff: Staff;
     isAvailable: boolean;
     status: 'AVAILABLE' | 'BUSY_TEACHING' | 'ON_LEAVE' | 'ALREADY_SUBSTITUTING';
     details: string;
   }[] {
-    return this.staff.map(s => {
-      // 1. Check leave
-      const onLeave = this.staffLeaves.some(l => 
+    const targetCls = this.getClassById(targetClassId);
+    const deptFilter = departmentCode || targetCls?.departmentCode;
+    const pool = deptFilter && deptFilter !== 'ALL'
+      ? this.staff.filter(s => s.departmentCode === deptFilter)
+      : this.staff;
+
+    return pool.map(s => {
+      // 1. Check approved leave
+      const onLeave = this.staffLeaves.some(l =>
         l.staffId === s.id &&
         l.status === 'APPROVED' &&
-        l.startDate <= date && 
+        l.startDate <= date &&
         l.endDate >= date &&
-        (l.duration === 'FULL_DAY' || (l.selectedPeriods && l.selectedPeriods.includes(periodNumber)))
+        leaveCoversPeriod(l, periodNumber)
       );
       if (onLeave) {
         return {
@@ -683,27 +873,38 @@ class ERPDatabaseService {
         };
       }
 
-      // 2. Check teaching
-      const scheduled = this.timetable.find(t => 
+      // 2. Check permanent teaching slot
+      const scheduled = this.timetable.find(t =>
         t.staffId === s.id &&
         t.dayOfWeek === dayOfWeek &&
         t.periodNumber === periodNumber
       );
       if (scheduled) {
-        const cls = this.getClassById(scheduled.classId);
-        return {
-          staff: s,
-          isAvailable: false,
-          status: 'BUSY_TEACHING',
-          details: `Teaching ${cls?.name || 'Class'} (${scheduled.subjectCode}) in ${scheduled.roomNumber}`
-        };
+        const freedOnDate = this.exceptions.some(e =>
+          e.date === date &&
+          e.classId === scheduled.classId &&
+          e.periodNumber === periodNumber &&
+          (e.changeType === 'CANCELLED_CLASS' ||
+            (e.originalStaffId === s.id && e.replacementStaffId && e.replacementStaffId !== s.id))
+        );
+        if (!freedOnDate) {
+          const cls = this.getClassById(scheduled.classId);
+          return {
+            staff: s,
+            isAvailable: false,
+            status: 'BUSY_TEACHING',
+            details: `Teaching ${cls?.name || 'Class'} (${scheduled.subjectCode}) in ${scheduled.roomNumber}`
+          };
+        }
       }
 
-      // 3. Check already substituting
-      const subbing = this.exceptions.find(e => 
+      // 3. Check already substituting on that date
+      const subbing = this.exceptions.find(e =>
         e.date === date &&
         e.periodNumber === periodNumber &&
-        e.replacementStaffId === s.id
+        e.replacementStaffId === s.id &&
+        e.changeType !== 'CANCELLED_CLASS' &&
+        e.classId !== targetClassId
       );
       if (subbing) {
         const cls = this.getClassById(subbing.classId);
@@ -785,65 +986,191 @@ class ERPDatabaseService {
     return { success: true, message: `Updated teaching assignment for ${sub.code} to ${st.name} (${updatedCount} weekly periods modified).` };
   }
 
-  // Create Timetable Substitution (Exception)
+  // Create Timetable Substitution / Modification / Cancellation
   createTimetableSubstitution(
-    exception: Omit<TimetableException, 'id' | 'createdAt'>,
+    exception: Omit<TimetableException, 'id' | 'createdAt'> & { dayOfWeek?: number },
     actor: { id: string; name: string; role: UserRole }
   ): { success: boolean; message: string; exception?: TimetableException } {
+    const { dayOfWeek: explicitDayOfWeek, ...exData } = exception;
+    const dayOfWeek = explicitDayOfWeek || getDayOfWeekFromDate(exData.date);
+
     const conflict = this.validateTimetableSubstitution(
-      exception.date,
-      new Date(exception.date).getDay() || 7,
-      exception.periodNumber,
-      exception.classId,
-      exception.replacementStaffId || ''
+      exData.date,
+      dayOfWeek,
+      exData.periodNumber,
+      exData.classId,
+      exData.replacementStaffId || '',
+      exData.changeType,
+      exData.originalStaffId
     );
 
     if (!conflict.valid) {
       return { success: false, message: conflict.conflictMessage || 'Timetable conflict detected.' };
     }
 
+    const cls = this.getClassById(exData.classId);
+    const deptCode = cls?.departmentCode;
+
+    // Handle Permanent Timetable Modification directly on master timetable
+    if (exData.changeType === 'PERMANENT_MODIFICATION') {
+      const repStaff = this.getStaffById(exData.replacementStaffId || '');
+      const repSub = this.subjects.find(s => s.id === (exData.replacementSubjectId || exData.originalSubjectId));
+      const existingSlot = this.timetable.find(
+        t => t.classId === exData.classId && t.dayOfWeek === dayOfWeek && t.periodNumber === exData.periodNumber
+      );
+
+      const PERIOD_TIME_MAP: Record<number, { start: string; end: string }> = {
+        1: { start: '08:30', end: '09:20' },
+        2: { start: '09:20', end: '10:10' },
+        3: { start: '10:30', end: '11:20' },
+        4: { start: '11:20', end: '12:10' },
+        5: { start: '01:00', end: '01:50' },
+        6: { start: '01:50', end: '02:40' },
+      };
+      const pt = PERIOD_TIME_MAP[exData.periodNumber] || { start: '08:30', end: '09:20' };
+
+      if (existingSlot) {
+        const oldSlot = { ...existingSlot };
+        if (repStaff) {
+          existingSlot.staffId = repStaff.id;
+          existingSlot.staffName = repStaff.name;
+        }
+        if (repSub) {
+          existingSlot.subjectId = repSub.id;
+          existingSlot.subjectCode = repSub.code;
+          existingSlot.subjectName = repSub.name;
+        }
+        if (exData.roomNumber) existingSlot.roomNumber = exData.roomNumber;
+        this.logAudit(actor.id, actor.name, actor.role, 'PERMANENT_TIMETABLE_UPDATE', 'TimetableEntry', existingSlot.id, oldSlot, existingSlot, exData.reason, deptCode);
+      } else {
+        const createdSlot: TimetableEntry = {
+          id: `tt-${exData.classId}-d${dayOfWeek}-p${exData.periodNumber}-${Date.now()}`,
+          classId: exData.classId,
+          dayOfWeek,
+          periodNumber: exData.periodNumber,
+          subjectId: repSub?.id || exData.replacementSubjectId || '',
+          subjectCode: repSub?.code || exData.replacementSubjectCode || 'SUB',
+          subjectName: repSub?.name || exData.replacementSubjectName || 'Academic Session',
+          staffId: repStaff?.id || exData.replacementStaffId || '',
+          staffName: repStaff?.name || exData.replacementStaffName || 'Faculty',
+          roomNumber: exData.roomNumber || `LH-${cls?.year || 1}01`,
+          startTime: pt.start,
+          endTime: pt.end,
+        };
+        this.timetable.push(createdSlot);
+        this.logAudit(actor.id, actor.name, actor.role, 'PERMANENT_TIMETABLE_CREATE', 'TimetableEntry', createdSlot.id, null, createdSlot, exData.reason, deptCode);
+      }
+
+      // Clear any temporary exception on that date/slot since permanent slot was updated
+      this.exceptions = this.exceptions.filter(
+        e => !(e.date === exData.date && e.classId === exData.classId && e.periodNumber === exData.periodNumber)
+      );
+      saveToStorage(STORAGE_KEYS.TIMETABLE, this.timetable);
+      saveToStorage(STORAGE_KEYS.EXCEPTIONS, this.exceptions);
+
+      if (repStaff) {
+        this.notify(
+          repStaff.id,
+          'Permanent Timetable Update',
+          `You have been permanently assigned to ${cls?.name || 'Class'} on Period ${exData.periodNumber} (${repSub?.code || 'Course'}).`,
+          'TIMETABLE',
+          exData.classId
+        );
+      }
+      return { success: true, message: `Permanent timetable updated for ${cls?.name || 'Class'} (Period ${exData.periodNumber}).` };
+    }
+
+    const repSubObj = exData.replacementSubjectId
+      ? this.subjects.find(s => s.id === exData.replacementSubjectId)
+      : undefined;
+
     const newEx: TimetableException = {
       id: `ex-${Date.now()}`,
       createdAt: new Date().toISOString(),
-      ...exception
+      ...exData,
+      ...(repSubObj ? { replacementSubjectCode: repSubObj.code, replacementSubjectName: repSubObj.name } : {}),
     };
 
     // Remove old exception for that slot if exists
-    this.exceptions = this.exceptions.filter(e => !(e.date === exception.date && e.classId === exception.classId && e.periodNumber === exception.periodNumber));
+    this.exceptions = this.exceptions.filter(
+      e => !(e.date === exData.date && e.classId === exData.classId && e.periodNumber === exData.periodNumber)
+    );
     this.exceptions.push(newEx);
     saveToStorage(STORAGE_KEYS.EXCEPTIONS, this.exceptions);
 
     // Notifications
-    const cls = this.getClassById(exception.classId);
-    if (exception.replacementStaffId) {
-      this.notify(
-        exception.replacementStaffId,
-        'Timetable Substitution Assignment',
-        `You have been assigned as substitute for ${cls?.name || 'Class'} on ${exception.date}, Period ${exception.periodNumber} (${exception.reason}).`,
-        'TIMETABLE',
-        newEx.id
-      );
-    }
-    if (exception.originalStaffId) {
-      this.notify(
-        exception.originalStaffId,
-        'Class Substitution Created',
-        `Your class for ${cls?.name || 'Class'} on ${exception.date}, Period ${exception.periodNumber} has been reassigned to ${exception.replacementStaffName || 'Substitute'}.`,
-        'TIMETABLE',
-        newEx.id
-      );
+    if (exData.changeType === 'CANCELLED_CLASS') {
+      if (exData.originalStaffId) {
+        this.notify(
+          exData.originalStaffId,
+          'Class Cancelled',
+          `${cls?.name || 'Class'} Period ${exData.periodNumber} on ${exData.date} has been cancelled (${exData.reason}).`,
+          'TIMETABLE',
+          newEx.id
+        );
+      }
+    } else {
+      if (exData.replacementStaffId) {
+        this.notify(
+          exData.replacementStaffId,
+          exData.changeType === 'SPECIAL_CLASS' ? 'Special Class Assigned' : 'Timetable Substitution Assignment',
+          `You have been assigned to ${cls?.name || 'Class'} on ${exData.date}, Period ${exData.periodNumber} (${exData.reason}).`,
+          'TIMETABLE',
+          newEx.id
+        );
+      }
+      if (exData.originalStaffId && exData.originalStaffId !== exData.replacementStaffId) {
+        this.notify(
+          exData.originalStaffId,
+          'Class Substitution Created',
+          `Your class for ${cls?.name || 'Class'} on ${exData.date}, Period ${exData.periodNumber} has been reassigned to ${exData.replacementStaffName || 'Substitute'}.`,
+          'TIMETABLE',
+          newEx.id
+        );
+      }
     }
 
-    this.logAudit(actor.id, actor.name, actor.role, 'TIMETABLE_SUBSTITUTION', 'TimetableException', newEx.id, null, newEx, exception.reason);
-    return { success: true, message: 'Substitution published successfully.', exception: newEx };
+    this.logAudit(actor.id, actor.name, actor.role, 'TIMETABLE_SUBSTITUTION', 'TimetableException', newEx.id, null, newEx, exData.reason, deptCode);
+    return {
+      success: true,
+      message:
+        exData.changeType === 'CANCELLED_CLASS'
+          ? `Class slot cancelled for ${cls?.name || 'Class'} on ${exData.date}, Period ${exData.periodNumber}.`
+          : `Alternative faculty (${exData.replacementStaffName}) applied to ${cls?.name || 'Class'} on ${exData.date}, Period ${exData.periodNumber}.`,
+      exception: newEx
+    };
+  }
+
+  removeTimetableException(
+    date: string,
+    classId: string,
+    periodNumber: number,
+    actor: { id: string; name: string; role: UserRole }
+  ): { success: boolean; message: string } {
+    const existing = this.exceptions.find(
+      e => e.date === date && e.classId === classId && e.periodNumber === periodNumber
+    );
+    if (!existing) {
+      return { success: false, message: 'No active substitution found for this slot.' };
+    }
+    this.exceptions = this.exceptions.filter(e => e.id !== existing.id);
+    saveToStorage(STORAGE_KEYS.EXCEPTIONS, this.exceptions);
+    const cls = this.getClassById(classId);
+    this.logAudit(actor.id, actor.name, actor.role, 'REVERT_TIMETABLE_SUBSTITUTION', 'TimetableException', existing.id, existing, null, 'Reverted to regular schedule', cls?.departmentCode);
+    return { success: true, message: `Reverted Period ${periodNumber} on ${date} back to regular faculty.` };
   }
 
   // --- LEAVE MANAGEMENT ---
-  getStaffLeaves(staffId?: string): StaffLeave[] {
+  getStaffLeaves(staffId?: string, departmentCode?: string): StaffLeave[] {
+    let result = [...this.staffLeaves];
     if (staffId) {
-      return this.staffLeaves.filter(l => l.staffId === staffId);
+      result = result.filter(l => l.staffId === staffId);
     }
-    return [...this.staffLeaves];
+    if (departmentCode && departmentCode !== 'ALL') {
+      const deptStaffIds = new Set(this.staff.filter(s => s.departmentCode === departmentCode).map(s => s.id));
+      result = result.filter(l => deptStaffIds.has(l.staffId));
+    }
+    return result;
   }
 
   applyStaffLeave(leave: Omit<StaffLeave, 'id' | 'status' | 'createdAt'>, actor: { id: string; name: string; role: UserRole }): StaffLeave {
@@ -856,8 +1183,9 @@ class ERPDatabaseService {
     this.staffLeaves.unshift(l);
     saveToStorage(STORAGE_KEYS.LEAVES, this.staffLeaves);
 
-    // Notify HOD
-    const hod = this.staff.find(s => s.isHOD);
+    // Notify applicant's Department HOD
+    const applicant = this.getStaffById(leave.staffId);
+    const hod = this.getDepartmentHod(applicant?.departmentCode);
     if (hod) {
       this.notify(
         hod.id,
@@ -868,8 +1196,32 @@ class ERPDatabaseService {
       );
     }
 
-    this.logAudit(actor.id, actor.name, actor.role, 'APPLY_STAFF_LEAVE', 'StaffLeave', l.id, null, l, leave.reason);
+    this.logAudit(actor.id, actor.name, actor.role, 'APPLY_STAFF_LEAVE', 'StaffLeave', l.id, null, l, leave.reason, applicant?.departmentCode);
     return l;
+  }
+
+  getAffectedTimetableSlotsForLeave(leave: StaffLeave): { date: string; dayOfWeek: number; entry: TimetableEntry }[] {
+    const affected: { date: string; dayOfWeek: number; entry: TimetableEntry }[] = [];
+    const staffEntries = this.timetable.filter(t => t.staffId === leave.staffId);
+    if (staffEntries.length === 0) return affected;
+
+    const [sy, sm, sd] = leave.startDate.split('-').map(Number);
+    const [ey, em, ed] = leave.endDate.split('-').map(Number);
+    const start = new Date(sy, (sm || 1) - 1, sd || 1);
+    const end = new Date(ey, (em || 1) - 1, ed || 1);
+
+    // Cap range scan to 14 days for safety
+    for (let i = 0; i < 14 && start <= end; i++) {
+      const dateStr = formatLocalDate(start);
+      const dow = start.getDay() || 7;
+      staffEntries
+        .filter(e => e.dayOfWeek === dow && leaveCoversPeriod(leave, e.periodNumber))
+        .forEach(entry => {
+          affected.push({ date: dateStr, dayOfWeek: dow, entry });
+        });
+      start.setDate(start.getDate() + 1);
+    }
+    return affected;
   }
 
   approveOrRejectStaffLeave(
@@ -877,7 +1229,12 @@ class ERPDatabaseService {
     status: 'APPROVED' | 'REJECTED',
     remarks: string,
     actor: { id: string; name: string; role: UserRole }
-  ): { success: boolean; leave?: StaffLeave; affectedPeriods?: TimetableEntry[] } {
+  ): {
+    success: boolean;
+    leave?: StaffLeave;
+    affectedPeriods?: TimetableEntry[];
+    affectedSlots?: { date: string; dayOfWeek: number; entry: TimetableEntry }[];
+  } {
     const l = this.staffLeaves.find(x => x.id === leaveId);
     if (!l) return { success: false };
 
@@ -896,11 +1253,12 @@ class ERPDatabaseService {
       l.id
     );
 
-    // Find affected periods
-    const affectedPeriods = this.timetable.filter(t => t.staffId === l.staffId);
+    const affectedSlots = status === 'APPROVED' ? this.getAffectedTimetableSlotsForLeave(l) : [];
+    const affectedPeriods = affectedSlots.map(s => s.entry);
+    const applicant = this.getStaffById(l.staffId);
 
-    this.logAudit(actor.id, actor.name, actor.role, `LEAVE_${status}`, 'StaffLeave', l.id, oldVal, l, remarks);
-    return { success: true, leave: l, affectedPeriods };
+    this.logAudit(actor.id, actor.name, actor.role, `LEAVE_${status}`, 'StaffLeave', l.id, oldVal, l, remarks, applicant?.departmentCode);
+    return { success: true, leave: l, affectedPeriods, affectedSlots };
   }
 
   // --- TEMPORARY CC ALLOCATION ---
@@ -944,8 +1302,8 @@ class ERPDatabaseService {
 
     const cls = this.getClassById(classId);
     return {
-      staffId: cls?.permanentCcStaffId || 'staff-01',
-      staffName: cls?.permanentCcStaffName || 'Prof. S. Karthikeyan',
+      staffId: cls?.permanentCcStaffId || '',
+      staffName: cls?.permanentCcStaffName || 'Unassigned',
       isTemporary: false
     };
   }
@@ -972,7 +1330,8 @@ class ERPDatabaseService {
       t.id
     );
 
-    this.logAudit(actor.id, actor.name, actor.role, 'ASSIGN_TEMPORARY_CC', 'TemporaryCCAssignment', t.id, null, t, t.reason);
+    const cls = this.getClassById(t.classId);
+    this.logAudit(actor.id, actor.name, actor.role, 'ASSIGN_TEMPORARY_CC', 'TemporaryCCAssignment', t.id, null, t, t.reason, cls?.departmentCode);
     return t;
   }
 
@@ -1065,10 +1424,12 @@ class ERPDatabaseService {
       staffName: string;
       staffId: string;
       isSubmitted: boolean;
+      isCancelled?: boolean;
+      isSubstituted?: boolean;
       session?: AttendanceSession;
     }[];
   } {
-    const dayOfWeek = new Date(date).getDay() || 7;
+    const dayOfWeek = getDayOfWeekFromDate(date);
     const scheduled = this.timetable.filter(t => t.classId === classId && t.dayOfWeek === dayOfWeek);
     const exceptions = this.getTimetableExceptions(date, classId);
     const sessions = this.getAttendanceSessions(date, classId);
@@ -1078,8 +1439,22 @@ class ERPDatabaseService {
       const ex = exceptions.find(e => e.periodNumber === pNum);
       const sess = sessions.find(s => s.periodNumber === pNum && s.submissionStatus === 'SUBMITTED');
 
-      const subjectCode = ex?.replacementSubjectId ? 'SUB-MOD' : (scheduleSlot?.subjectCode || 'FREE');
-      const subjectName = scheduleSlot?.subjectName || 'Free Period / Lab';
+      if (ex?.changeType === 'CANCELLED_CLASS') {
+        return {
+          periodNumber: pNum,
+          subjectCode: 'CANCELLED',
+          subjectName: ex.reason || 'Class Cancelled',
+          staffName: 'Cancelled',
+          staffId: '',
+          isSubmitted: Boolean(sess),
+          isCancelled: true,
+          session: sess
+        };
+      }
+
+      const repSub = ex?.replacementSubjectId ? this.subjects.find(s => s.id === ex.replacementSubjectId) : undefined;
+      const subjectCode = ex?.replacementSubjectCode || repSub?.code || scheduleSlot?.subjectCode || 'FREE';
+      const subjectName = ex?.replacementSubjectName || repSub?.name || scheduleSlot?.subjectName || 'Free Period / Lab';
       const staffName = ex?.replacementStaffName || scheduleSlot?.staffName || 'N/A';
       const staffId = ex?.replacementStaffId || scheduleSlot?.staffId || '';
 
@@ -1090,6 +1465,7 @@ class ERPDatabaseService {
         staffName,
         staffId,
         isSubmitted: Boolean(sess),
+        isSubstituted: Boolean(ex),
         session: sess
       };
     });
@@ -1185,8 +1561,8 @@ class ERPDatabaseService {
     }
     saveToStorage(STORAGE_KEYS.DAILY_REPORTS, this.dailyReports);
 
-    // Notify HOD
-    const hod = this.staff.find(s => s.isHOD);
+    // Notify Class's Department HOD
+    const hod = this.getDepartmentHod(cls?.departmentCode);
     if (hod) {
       this.notify(
         hod.id,
@@ -1197,7 +1573,7 @@ class ERPDatabaseService {
       );
     }
 
-    this.logAudit(actor.id, actor.name, actor.role, 'SUBMIT_CONSOLIDATED_ATTENDANCE', 'ClassDailyReport', report.id, existingReport, report);
+    this.logAudit(actor.id, actor.name, actor.role, 'SUBMIT_CONSOLIDATED_ATTENDANCE', 'ClassDailyReport', report.id, existingReport, report, undefined, cls?.departmentCode);
     return { success: true, message: 'Report submitted to HOD successfully.', report };
   }
 
@@ -1232,7 +1608,8 @@ class ERPDatabaseService {
       report.id
     );
 
-    this.logAudit(actor.id, actor.name, actor.role, `HOD_${action}_REPORT`, 'ClassDailyReport', report.id, { status: oldStatus }, report, remarks);
+    const cls = this.getClassById(report.classId);
+    this.logAudit(actor.id, actor.name, actor.role, `HOD_${action}_REPORT`, 'ClassDailyReport', report.id, { status: oldStatus }, report, remarks, cls?.departmentCode);
     return { 
       success: true, 
       message: action === 'APPROVE' ? 'Attendance report approved and locked.' : 'Report returned to CC for correction.',
@@ -1316,11 +1693,15 @@ class ERPDatabaseService {
   }
 
   // --- EXAMINATIONS & PRACTICALS ---
-  getExaminations(classId?: string): ExaminationSchedule[] {
-    if (classId) {
-      return this.exams.filter(e => e.classId === classId);
+  getExaminations(classId?: string, departmentId?: string): ExaminationSchedule[] {
+    let list = [...this.exams];
+    if (departmentId && departmentId !== 'ALL') {
+      list = list.filter(e => e.departmentId === departmentId);
     }
-    return [...this.exams];
+    if (classId && classId !== 'ALL') {
+      list = list.filter(e => e.classId === classId);
+    }
+    return list;
   }
 
   addExamination(exam: Omit<ExaminationSchedule, 'id'>, actor: { id: string; name: string; role: UserRole }): ExaminationSchedule {
@@ -1330,15 +1711,21 @@ class ERPDatabaseService {
     };
     this.exams.push(e);
     saveToStorage(STORAGE_KEYS.EXAMS, this.exams);
-    this.logAudit(actor.id, actor.name, actor.role, 'CREATE_EXAMINATION', 'ExaminationSchedule', e.id, null, e);
+    const deptCode = this.departments.find(d => d.id === e.departmentId)?.code;
+    this.logAudit(actor.id, actor.name, actor.role, 'CREATE_EXAMINATION', 'ExaminationSchedule', e.id, null, e, undefined, deptCode);
     return e;
   }
 
-  getPracticals(classId?: string): PracticalSession[] {
-    if (classId) {
-      return this.practicals.filter(p => p.classId === classId);
+  getPracticals(classId?: string, departmentId?: string): PracticalSession[] {
+    let list = [...this.practicals];
+    if (departmentId && departmentId !== 'ALL') {
+      const deptClassIds = new Set(this.classes.filter(c => c.departmentId === departmentId).map(c => c.id));
+      list = list.filter(p => deptClassIds.has(p.classId));
     }
-    return [...this.practicals];
+    if (classId && classId !== 'ALL') {
+      list = list.filter(p => p.classId === classId);
+    }
+    return list;
   }
 
   addPractical(practical: Omit<PracticalSession, 'id'>, actor: { id: string; name: string; role: UserRole }): PracticalSession {
@@ -1348,12 +1735,16 @@ class ERPDatabaseService {
     };
     this.practicals.push(p);
     saveToStorage(STORAGE_KEYS.PRACTICALS, this.practicals);
-    this.logAudit(actor.id, actor.name, actor.role, 'CREATE_PRACTICAL', 'PracticalSession', p.id, null, p);
+    const cls = this.getClassById(p.classId);
+    this.logAudit(actor.id, actor.name, actor.role, 'CREATE_PRACTICAL', 'PracticalSession', p.id, null, p, undefined, cls?.departmentCode);
     return p;
   }
 
   // --- ACADEMIC CALENDAR ---
-  getCalendarEvents(): AcademicCalendarEvent[] {
+  getCalendarEvents(departmentId?: string): AcademicCalendarEvent[] {
+    if (departmentId && departmentId !== 'ALL') {
+      return this.calendarEvents.filter(e => !e.departmentId || e.departmentId === 'ALL' || e.departmentId === departmentId);
+    }
     return [...this.calendarEvents];
   }
 
@@ -1364,7 +1755,10 @@ class ERPDatabaseService {
     };
     this.calendarEvents.push(ev);
     saveToStorage(STORAGE_KEYS.CALENDAR, this.calendarEvents);
-    this.logAudit(actor.id, actor.name, actor.role, 'CREATE_CALENDAR_EVENT', 'AcademicCalendarEvent', ev.id, null, ev);
+    const deptCode = event.departmentId && event.departmentId !== 'ALL'
+      ? this.departments.find(d => d.id === event.departmentId)?.code
+      : 'ALL';
+    this.logAudit(actor.id, actor.name, actor.role, 'CREATE_CALENDAR_EVENT', 'AcademicCalendarEvent', ev.id, null, ev, undefined, deptCode);
     return ev;
   }
 
@@ -1394,11 +1788,12 @@ class ERPDatabaseService {
     this.studentLeaves.unshift(req);
     saveToStorage(STORAGE_KEYS.STUDENT_LEAVES, this.studentLeaves);
 
-    // Notify Class Coordinator & HOD
+    // Notify Class Coordinator & Department HOD
     const cls = this.getClassById(req.classId);
-    if (cls?.permanentCcStaffId) {
+    const activeCC = this.getActiveCCForClass(req.classId, req.startDate);
+    if (activeCC.staffId) {
       this.notify(
-        cls.permanentCcStaffId,
+        activeCC.staffId,
         `New Student ${req.leaveType} Request`,
         `${req.studentName} (${req.regNo}) applied for ${req.leaveType} from ${req.startDate} to ${req.endDate}. Reason: ${req.reason}`,
         'LEAVE',
@@ -1406,7 +1801,7 @@ class ERPDatabaseService {
       );
     }
 
-    const hod = this.staff.find(s => s.isHOD);
+    const hod = this.getDepartmentHod(cls?.departmentCode);
     if (hod) {
       this.notify(
         hod.id,
@@ -1417,7 +1812,7 @@ class ERPDatabaseService {
       );
     }
 
-    this.logAudit(actor.id, actor.name, actor.role, 'APPLY_STUDENT_LEAVE', 'StudentLeaveRequest', req.id, null, req);
+    this.logAudit(actor.id, actor.name, actor.role, 'APPLY_STUDENT_LEAVE', 'StudentLeaveRequest', req.id, null, req, undefined, cls?.departmentCode);
     return req;
   }
 

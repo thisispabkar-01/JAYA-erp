@@ -1,4 +1,4 @@
-export type UserRole = 'HOD' | 'STAFF' | 'STUDENT';
+export type UserRole = 'PRINCIPAL' | 'HOD' | 'STAFF' | 'STUDENT';
 
 export type AttendanceStatus = 'PRESENT' | 'ABSENT' | 'ON_DUTY' | 'APPROVED_LEAVE';
 
@@ -150,8 +150,11 @@ export interface TimetableException {
   originalStaffId: string;
   originalStaffName: string;
   replacementSubjectId?: string;
+  replacementSubjectCode?: string;
+  replacementSubjectName?: string;
   replacementStaffId?: string;
   replacementStaffName?: string;
+  roomNumber?: string;
   changeType: TimetableChangeType;
   reason: string;
   effectiveDate: string;
@@ -351,6 +354,7 @@ export interface AuditLog {
   userId: string;
   userName: string;
   userRole: UserRole;
+  departmentCode?: string;
   action: string;
   entityType: string;
   entityId: string;
@@ -358,5 +362,13 @@ export interface AuditLog {
   newValue?: any;
   reason?: string;
   timestamp: string;
+}
+
+export interface SystemSettings {
+  minAttendance: number;
+  timezone: string;
+  periodsPerDay: number;
+  autoLockHours: number;
+  enableODInPercentage: boolean;
 }
 

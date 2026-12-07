@@ -1,10 +1,13 @@
 import React, { useState } from 'react';
 import { dbService } from '../../services/db';
+import { useAuth } from '../../context/AuthContext';
 import { Search, X } from 'lucide-react';
 import { AuditLog } from '../../types';
 
 export const AuditLogsPage: React.FC = () => {
-  const logs = dbService.getAuditLogs();
+  const { user } = useAuth();
+  const isPrincipal = user?.role === 'PRINCIPAL';
+  const logs = dbService.getAuditLogs(isPrincipal ? undefined : user?.departmentCode);
   const [search, setSearch] = useState('');
   const [roleFilter, setRoleFilter] = useState('ALL');
   const [selectedLog, setSelectedLog] = useState<AuditLog | null>(null);
@@ -26,18 +29,19 @@ export const AuditLogsPage: React.FC = () => {
     <div className="space-y-6 max-w-6xl mx-auto">
       <div>
         <h1 className="font-serif-display text-2xl sm:text-3xl font-bold text-[#1B2A23]">
-          Audit log &amp; security
+          Audit log &amp; security {isPrincipal ? '(College-Wide)' : `(${user?.departmentCode})`}
         </h1>
         <p className="text-xs text-[#647068] mt-1">
           Who did what, and when · {filteredLogs.length} recorded event(s)
         </p>
       </div>
 
-      {/* Role Pill Filters + Search (matching 43-Super-admin-Audit-log.png) */}
+      {/* Role Pill Filters + Search */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-2">
           {[
             { id: 'ALL', label: 'All roles' },
+            ...(isPrincipal ? [{ id: 'PRINCIPAL', label: 'Principal' }] : []),
             { id: 'HOD', label: 'HOD' },
             { id: 'STAFF', label: 'Faculty / CC' },
             { id: 'STUDENT', label: 'Student' },
@@ -143,6 +147,7 @@ export const AuditLogsPage: React.FC = () => {
                 {
                   actor: selectedLog.userName,
                   role: selectedLog.userRole,
+                  department: selectedLog.departmentCode,
                   entity: selectedLog.entityType,
                   entityId: selectedLog.entityId,
                   previousValue: selectedLog.previousValue,

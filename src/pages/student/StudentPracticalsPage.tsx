@@ -5,7 +5,10 @@ import { Layers, Calendar, Clock, User, CheckCircle2 } from 'lucide-react';
 
 export const StudentPracticalsPage: React.FC = () => {
   const { user } = useAuth();
-  const classId = 'cls-3-cse-a';
+  const student = dbService
+    .getStudents()
+    .find(s => s.id === user?.id || s.regNo === user?.identifier);
+  const classId = student?.classId || 'cls-3-cse-a';
   const practicals = dbService.getPracticals(classId);
 
   return (

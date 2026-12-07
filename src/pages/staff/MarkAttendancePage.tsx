@@ -1,19 +1,38 @@
-import React, { useState, useEffect } from 'react';
-import { dbService, getCollegeTodayDate } from '../../services/db';
+import React, { useState, useEffect, useMemo } from 'react';
+import { useLocation } from 'react-router-dom';
+import { dbService, getCollegeTodayDate, getDayOfWeekFromDate } from '../../services/db';
 import { useAuth } from '../../context/AuthContext';
 import { Search, CheckCircle2, ShieldCheck } from 'lucide-react';
 import { AttendanceStatus, SessionType } from '../../types';
 
 export const MarkAttendancePage: React.FC = () => {
   const { user } = useAuth();
+  const location = useLocation();
+  const navState = (location.state || {}) as {
+    classId?: string;
+    subjectId?: string;
+    periodNumber?: number;
+  };
+
   const today = getCollegeTodayDate();
+  const classes = useMemo(
+    () => dbService.getClasses(user?.departmentCode),
+    [user?.departmentCode]
+  );
 
-  const classes = dbService.getClasses();
-  const subjects = dbService.getSubjects();
+  const [selectedClassId, setSelectedClassId] = useState<string>(
+    () => navState.classId || classes[0]?.id || 'cls-3-cse-a'
+  );
+  const activeClass = dbService.getClassById(selectedClassId);
+  const subjects = useMemo(
+    () => dbService.getSubjects(activeClass?.departmentId || user?.departmentId),
+    [activeClass?.departmentId, user?.departmentId]
+  );
 
-  const [selectedClassId, setSelectedClassId] = useState<string>('cls-3-cse-a');
-  const [selectedSubjectId, setSelectedSubjectId] = useState<string>('sub-ccs375');
-  const [selectedPeriod, setSelectedPeriod] = useState<number>(3);
+  const [selectedSubjectId, setSelectedSubjectId] = useState<string>(
+    () => navState.subjectId || subjects[0]?.id || 'sub-ccs375'
+  );
+  const [selectedPeriod, setSelectedPeriod] = useState<number>(navState.periodNumber || 1);
   const [selectedDate, setSelectedDate] = useState<string>(today);
   const [sessionType, setSessionType] = useState<SessionType>('REGULAR_THEORY');
 
@@ -22,16 +41,47 @@ export const MarkAttendancePage: React.FC = () => {
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
 
   const students = dbService.getStudents(selectedClassId);
-  const activeClass = dbService.getClassById(selectedClassId);
-  const activeSubject = subjects.find(s => s.id === selectedSubjectId);
+  const activeSubject = subjects.find(s => s.id === selectedSubjectId) || subjects[0];
+
+  // Auto-select scheduled or substituted subject when class/period/date changes
+  useEffect(() => {
+    if (subjects.length > 0 && !subjects.some(s => s.id === selectedSubjectId)) {
+      setSelectedSubjectId(subjects[0].id);
+    }
+  }, [subjects, selectedSubjectId]);
 
   useEffect(() => {
+    const dow = getDayOfWeekFromDate(selectedDate);
+    const ex = dbService
+      .getTimetableExceptions(selectedDate, selectedClassId)
+      .find(e => e.periodNumber === selectedPeriod);
+    if (ex?.replacementSubjectId && subjects.some(s => s.id === ex.replacementSubjectId)) {
+      setSelectedSubjectId(ex.replacementSubjectId);
+      return;
+    }
+    const slot = dbService
+      .getTimetable(selectedClassId)
+      .find(t => t.dayOfWeek === dow && t.periodNumber === selectedPeriod);
+    if (slot && subjects.some(s => s.id === slot.subjectId)) {
+      setSelectedSubjectId(slot.subjectId);
+    }
+  }, [selectedClassId, selectedPeriod, selectedDate, subjects]);
+
+  useEffect(() => {
+    const existingSession = dbService
+      .getAttendanceSessions(selectedDate, selectedClassId)
+      .find(s => s.periodNumber === selectedPeriod);
+    const existingRecords = existingSession
+      ? dbService.getAttendanceRecordsForSession(existingSession.id)
+      : [];
+
     const initial: Record<string, AttendanceStatus> = {};
     students.forEach(st => {
-      initial[st.id] = 'PRESENT';
+      const rec = existingRecords.find(r => r.studentId === st.id);
+      initial[st.id] = rec?.status || 'PRESENT';
     });
     setStudentStatuses(initial);
-  }, [selectedClassId]);
+  }, [selectedClassId, selectedDate, selectedPeriod]);
 
   const handleStatusChange = (studentId: string, status: AttendanceStatus) => {
     setStudentStatuses(prev => ({
@@ -76,7 +126,7 @@ export const MarkAttendancePage: React.FC = () => {
       {
         classId: selectedClassId,
         className: activeClass?.name || 'Class',
-        subjectId: selectedSubjectId,
+        subjectId: activeSubject?.id || selectedSubjectId,
         subjectCode: activeSubject?.code || 'SUB',
         subjectName: activeSubject?.name || 'Subject',
         staffId: user.id,
@@ -114,7 +164,6 @@ export const MarkAttendancePage: React.FC = () => {
 
   return (
     <div className="space-y-5 max-w-5xl mx-auto">
-      {/* Header matching 05-Roll-call-P-A-OD.png */}
       <div>
         <h1 className="font-serif-display text-2xl sm:text-3xl font-bold text-[#1B2A23]">
           {activeClass?.name || 'Class'} · Period {selectedPeriod}
@@ -155,7 +204,7 @@ export const MarkAttendancePage: React.FC = () => {
             Subject
           </label>
           <select
-            value={selectedSubjectId}
+            value={activeSubject?.id || selectedSubjectId}
             onChange={(e) => setSelectedSubjectId(e.target.value)}
             className="w-full font-semibold border border-[#DCD4C1] rounded-xl p-2 bg-[#FAF7F0] text-[#1B2A23]"
           >
@@ -213,7 +262,7 @@ export const MarkAttendancePage: React.FC = () => {
         </div>
       </div>
 
-      {/* 4 Pastel Summary Chips (matching 05-Roll-call-P-A-OD.png) */}
+      {/* 4 Pastel Summary Chips */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
         <div className="p-3.5 rounded-2xl bg-[#DCF0E6] border border-[#C3E2D2] text-center">
           <p className="font-serif-display text-2xl font-bold text-[#1A5E48]">{presentCount}</p>

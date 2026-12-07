@@ -7,7 +7,7 @@ export const StudentAttendancePage: React.FC = () => {
   const { user } = useAuth();
   const studentId = user?.id || 'stud-110824104031';
   const student = dbService.getStudents().find(s => s.id === studentId || s.regNo === user?.identifier);
-  const stats = dbService.getStudentAttendanceStats(studentId);
+  const stats = dbService.getStudentAttendanceStats(student?.id || studentId);
 
   return (
     <div className="space-y-6">

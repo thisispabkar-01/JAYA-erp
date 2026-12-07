@@ -27,20 +27,30 @@ const YEAR_LABELS: Record<number, string> = {
 
 export const StudentsPage: React.FC = () => {
   const { user } = useAuth();
+  const isPrincipal = user?.role === 'PRINCIPAL';
   const [refreshTick, setRefreshTick] = useState(0);
 
-  const students = useMemo(() => dbService.getStudents(), [refreshTick]);
-  const classes = useMemo(() => dbService.getClasses(), [refreshTick]);
-  const departments = useMemo(() => dbService.getDepartments(), [refreshTick]);
-
-  const [searchQuery, setSearchQuery] = useState('');
   const [selectedYear, setSelectedYear] = useState<string>('ALL');
-  const [selectedDept, setSelectedDept] = useState<string>('ALL');
+  const [selectedDept, setSelectedDept] = useState<string>(
+    isPrincipal ? 'ALL' : user?.departmentCode || 'CSE'
+  );
   const [selectedClassId, setSelectedClassId] = useState<string>('ALL');
+  const [searchQuery, setSearchQuery] = useState('');
   const [currentPage, setCurrentPage] = useState<number>(1);
   const [selectedStudent, setSelectedStudent] = useState<Student | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  const deptScope = isPrincipal ? 'ALL' : user?.departmentCode || 'CSE';
+  const students = useMemo(
+    () => (deptScope === 'ALL' ? dbService.getStudents() : dbService.getStudents(undefined, deptScope)),
+    [deptScope, refreshTick]
+  );
+  const classes = useMemo(
+    () => (deptScope === 'ALL' ? dbService.getClasses() : dbService.getClasses(deptScope)),
+    [deptScope, refreshTick]
+  );
+  const departments = useMemo(() => dbService.getDepartments(), [refreshTick]);
 
   // Register Student Modal state
   const [showAddModal, setShowAddModal] = useState(false);
@@ -49,7 +59,7 @@ export const StudentsPage: React.FC = () => {
   const [emailInput, setEmailInput] = useState('');
   const [sectionInput, setSectionInput] = useState('A');
   const [phoneInput, setPhoneInput] = useState('');
-  const [deptOverride, setDeptOverride] = useState('');
+  const [deptOverride, setDeptOverride] = useState(isPrincipal ? '' : user?.departmentCode || '');
   const [yearOverride, setYearOverride] = useState('');
 
   const yearCounts = useMemo(() => {
@@ -124,6 +134,18 @@ export const StudentsPage: React.FC = () => {
     setErrorMsg(null);
     setSuccessMsg(null);
 
+    if (!isPrincipal && user.departmentCode) {
+      const preview = dbService.previewStudentMapping({
+        regNo: regNoInput.trim(),
+        name: nameInput.trim(),
+        departmentInput: deptOverride || user.departmentCode,
+      });
+      if (preview.student.departmentCode !== user.departmentCode) {
+        setErrorMsg(`Access restricted: As ${user.departmentCode} HOD, you can only register ${user.departmentCode} students.`);
+        return;
+      }
+    }
+
     const res = dbService.registerStudent(
       {
         regNo: regNoInput.trim(),
@@ -151,7 +173,7 @@ export const StudentsPage: React.FC = () => {
     setEmailInput('');
     setSectionInput('A');
     setPhoneInput('');
-    setDeptOverride('');
+    setDeptOverride(isPrincipal ? '' : user?.departmentCode || '');
     setYearOverride('');
     setSelectedStudent(res.student || null);
     setRefreshTick(t => t + 1);
@@ -278,7 +300,7 @@ export const StudentsPage: React.FC = () => {
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
         <div>
           <h1 className="font-serif-display text-2xl sm:text-3xl font-bold text-[#1B2A23]">
-            Students &amp; roster
+            {isPrincipal ? 'Students & roster (All Departments)' : `${user?.departmentCode || 'Department'} Students & roster`}
           </h1>
           <p className="text-xs text-[#647068] mt-1">
             {students.length} enrolled · Years 1–4 mapped cleanly · automatic Register Number routing
@@ -366,18 +388,20 @@ export const StudentsPage: React.FC = () => {
           />
         </div>
 
-        <select
-          value={selectedDept}
-          onChange={(e) => handleDeptChange(e.target.value)}
-          className="text-xs font-semibold border border-[#DCD4C1] rounded-xl px-3.5 py-2.5 bg-white text-[#1B2A23]"
-        >
-          <option value="ALL">All Departments ({departments.length})</option>
-          {departments.map(d => (
-            <option key={d.id} value={d.code}>
-              {d.code} — {d.name}
-            </option>
-          ))}
-        </select>
+        {isPrincipal && (
+          <select
+            value={selectedDept}
+            onChange={(e) => handleDeptChange(e.target.value)}
+            className="text-xs font-semibold border border-[#DCD4C1] rounded-xl px-3.5 py-2.5 bg-white text-[#1B2A23]"
+          >
+            <option value="ALL">All Departments ({departments.length})</option>
+            {departments.map(d => (
+              <option key={d.id} value={d.code}>
+                {d.code} — {d.name}
+              </option>
+            ))}
+          </select>
+        )}
 
         <select
           value={selectedClassId}
@@ -634,8 +658,9 @@ export const StudentsPage: React.FC = () => {
                   </label>
                   <select
                     value={deptOverride}
+                    disabled={!isPrincipal}
                     onChange={(e) => setDeptOverride(e.target.value)}
-                    className="w-full border border-[#DCD4C1] rounded-xl p-2.5 bg-white"
+                    className="w-full border border-[#DCD4C1] rounded-xl p-2.5 bg-white disabled:bg-[#EFE9DC]"
                   >
                     <option value="">Auto-detect from Register No</option>
                     {departments.map(d => (

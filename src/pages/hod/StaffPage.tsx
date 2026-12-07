@@ -1,13 +1,40 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { dbService } from '../../services/db';
 import { useAuth } from '../../context/AuthContext';
-import { Users, Plus, CheckCircle2, Mail, Phone, School, X } from 'lucide-react';
-import { Staff } from '../../types';
+import { Users, Plus, CheckCircle2, Mail, Phone, School, X, Search, ShieldCheck } from 'lucide-react';
 
 export const StaffPage: React.FC = () => {
   const { user } = useAuth();
-  const staff = dbService.getStaff();
-  const classes = dbService.getClasses();
+  const isPrincipal = user?.role === 'PRINCIPAL';
+  const [refreshTick, setRefreshTick] = useState(0);
+
+  const departments = useMemo(() => dbService.getDepartments(), [refreshTick]);
+  const [selectedDept, setSelectedDept] = useState<string>(
+    isPrincipal ? 'ALL' : user?.departmentCode || 'CSE'
+  );
+  const [roleFilter, setRoleFilter] = useState<'ALL' | 'HOD' | 'FACULTY'>('ALL');
+  const [searchQuery, setSearchQuery] = useState('');
+
+  const deptScope = isPrincipal ? selectedDept : user?.departmentCode || 'CSE';
+  const staff = useMemo(() => dbService.getStaff(deptScope), [deptScope, refreshTick]);
+  const classes = useMemo(() => dbService.getClasses(deptScope === 'ALL' ? undefined : deptScope), [deptScope, refreshTick]);
+
+  const filteredStaff = useMemo(() => {
+    return staff.filter(s => {
+      if (roleFilter === 'HOD' && !s.isHOD) return false;
+      if (roleFilter === 'FACULTY' && s.isHOD) return false;
+      if (searchQuery) {
+        const q = searchQuery.toLowerCase();
+        return (
+          s.name.toLowerCase().includes(q) ||
+          s.staffId.toLowerCase().includes(q) ||
+          s.email.toLowerCase().includes(q) ||
+          s.departmentCode.toLowerCase().includes(q)
+        );
+      }
+      return true;
+    });
+  }, [staff, roleFilter, searchQuery]);
 
   const [showAddModal, setShowAddModal] = useState(false);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
@@ -16,29 +43,41 @@ export const StaffPage: React.FC = () => {
   const [name, setName] = useState('');
   const [staffId, setStaffId] = useState('');
   const [email, setEmail] = useState('');
+  const [formDeptCode, setFormDeptCode] = useState<string>(
+    isPrincipal ? (selectedDept !== 'ALL' ? selectedDept : 'CSE') : user?.departmentCode || 'CSE'
+  );
   const [designation, setDesignation] = useState('Assistant Professor');
+  const [isHodRole, setIsHodRole] = useState(false);
   const [phone, setPhone] = useState('9840112233');
 
   const handleAddStaff = (e: React.FormEvent) => {
     e.preventDefault();
     if (!user) return;
 
+    const targetDeptCode = isPrincipal ? formDeptCode : user.departmentCode || 'CSE';
+    const targetDept = departments.find(d => d.code === targetDeptCode);
+
     dbService.addStaff(
       {
         name,
-        staffId,
-        email,
-        departmentId: 'dept-cse',
-        departmentCode: 'CSE',
-        designation,
+        staffId: staffId.trim().toUpperCase(),
+        email: email.trim(),
+        departmentId: targetDept?.id || user.departmentId || 'dept-cse',
+        departmentCode: targetDeptCode,
+        designation: isHodRole ? 'Professor & Head of Department' : designation,
         phone,
-        isHOD: false
+        isHOD: isPrincipal ? isHodRole : false,
       },
       { id: user.id, name: user.name, role: user.role }
     );
 
-    setSuccessMsg(`Faculty member ${name} (${staffId}) added.`);
+    setSuccessMsg(`Faculty member ${name} (${staffId.toUpperCase()}) added to ${targetDeptCode}.`);
     setShowAddModal(false);
+    setName('');
+    setStaffId('');
+    setEmail('');
+    setIsHodRole(false);
+    setRefreshTick(t => t + 1);
     setTimeout(() => setSuccessMsg(null), 4000);
   };
 
@@ -48,15 +87,24 @@ export const StaffPage: React.FC = () => {
         <div>
           <h1 className="text-xl font-bold text-gray-900 flex items-center gap-2">
             <Users className="w-5 h-5 text-indigo-600" />
-            <span>Department Faculty Directory</span>
+            <span>
+              {isPrincipal
+                ? 'College Faculty & HOD Directory (All Departments)'
+                : `${user?.departmentCode || 'Department'} Faculty Directory`}
+            </span>
           </h1>
           <p className="text-xs text-gray-500 mt-0.5">
-            Faculty profiles, assigned class coordinator responsibilities, and teaching designations.
+            {isPrincipal
+              ? `Viewing ${filteredStaff.length} faculty & HOD profiles across ${selectedDept === 'ALL' ? `${departments.length} departments` : selectedDept}.`
+              : `Strictly scoped to ${user?.departmentCode || 'your'} department (${filteredStaff.length} members).`}
           </p>
         </div>
 
         <button
-          onClick={() => setShowAddModal(true)}
+          onClick={() => {
+            setFormDeptCode(isPrincipal ? (selectedDept !== 'ALL' ? selectedDept : 'CSE') : user?.departmentCode || 'CSE');
+            setShowAddModal(true);
+          }}
           className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white font-semibold text-xs rounded-xl shadow-sm transition flex items-center gap-1.5"
         >
           <Plus className="w-4 h-4" />
@@ -71,25 +119,76 @@ export const StaffPage: React.FC = () => {
         </div>
       )}
 
+      {/* Search & Department/Role Filters */}
+      <div className="flex flex-wrap items-center gap-3">
+        <div className="relative flex-1 min-w-[220px]">
+          <Search className="w-4 h-4 absolute left-3 top-2.5 text-gray-400" />
+          <input
+            type="text"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder="Search faculty name, staff ID, or email..."
+            className="w-full text-xs border border-gray-300 rounded-xl pl-9 pr-3 py-2 bg-white"
+          />
+        </div>
+
+        {isPrincipal && (
+          <select
+            value={selectedDept}
+            onChange={(e) => setSelectedDept(e.target.value)}
+            className="text-xs font-semibold border border-gray-300 rounded-xl px-3 py-2 bg-white"
+          >
+            <option value="ALL">All Departments ({departments.length})</option>
+            {departments.map(d => (
+              <option key={d.id} value={d.code}>
+                {d.code} — {d.name}
+              </option>
+            ))}
+          </select>
+        )}
+
+        <select
+          value={roleFilter}
+          onChange={(e) => setRoleFilter(e.target.value as any)}
+          className="text-xs font-semibold border border-gray-300 rounded-xl px-3 py-2 bg-white"
+        >
+          <option value="ALL">All Roles ({staff.length})</option>
+          <option value="HOD">HOD Profiles Only</option>
+          <option value="FACULTY">Teaching Faculty Only</option>
+        </select>
+      </div>
+
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-        {staff.map((s) => {
-          const ccClass = classes.find(c => c.permanentCcStaffId === s.id);
+        {filteredStaff.map((s) => {
+          const ccClasses = classes.filter(c => c.permanentCcStaffId === s.id);
           return (
             <div key={s.id} className="bg-white rounded-2xl border border-gray-200 shadow-sm p-5 space-y-3">
-              <div className="flex items-start justify-between">
+              <div className="flex items-start justify-between gap-2">
                 <div>
-                  <h3 className="text-sm font-bold text-gray-900">{s.name}</h3>
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-indigo-50 text-indigo-700">
+                      {s.departmentCode}
+                    </span>
+                    {s.isHOD && (
+                      <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-amber-100 text-amber-800 inline-flex items-center gap-1">
+                        <ShieldCheck className="w-3 h-3" /> HOD
+                      </span>
+                    )}
+                  </div>
+                  <h3 className="text-sm font-bold text-gray-900 mt-1.5">{s.name}</h3>
                   <p className="text-xs text-indigo-600 font-medium">{s.designation}</p>
                 </div>
-                <span className="px-2 py-0.5 rounded text-[10px] font-mono font-bold bg-gray-100 text-gray-700">
+                <span className="px-2 py-0.5 rounded text-[10px] font-mono font-bold bg-gray-100 text-gray-700 flex-shrink-0">
                   {s.staffId}
                 </span>
               </div>
 
-              {ccClass && (
+              {ccClasses.length > 0 && (
                 <div className="p-2 rounded-xl bg-emerald-50 border border-emerald-200 text-xs flex items-center gap-1.5 text-emerald-800">
                   <School className="w-3.5 h-3.5 text-emerald-600 flex-shrink-0" />
-                  <span>Permanent CC: <strong>{ccClass.name}</strong></span>
+                  <span>
+                    Permanent CC: <strong>{ccClasses.map(c => c.name).join(', ')}</strong>
+                  </span>
                 </div>
               )}
 
@@ -119,6 +218,23 @@ export const StaffPage: React.FC = () => {
             </div>
 
             <form onSubmit={handleAddStaff} className="mt-4 space-y-3.5 text-xs">
+              {isPrincipal && (
+                <div>
+                  <label className="block font-semibold text-gray-700 mb-1">Department</label>
+                  <select
+                    value={formDeptCode}
+                    onChange={(e) => setFormDeptCode(e.target.value)}
+                    className="w-full border border-gray-300 rounded-lg p-2 bg-white"
+                  >
+                    {departments.map(d => (
+                      <option key={d.id} value={d.code}>
+                        {d.code} — {d.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+
               <div>
                 <label className="block font-semibold text-gray-700 mb-1">Full Name</label>
                 <input
@@ -179,6 +295,18 @@ export const StaffPage: React.FC = () => {
                 />
               </div>
 
+              {isPrincipal && (
+                <label className="flex items-center gap-2 font-medium text-gray-700 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={isHodRole}
+                    onChange={(e) => setIsHodRole(e.target.checked)}
+                    className="rounded text-indigo-600"
+                  />
+                  <span>Designate as Department HOD</span>
+                </label>
+              )}
+
               <div className="pt-3 border-t border-gray-100 flex items-center justify-end gap-2">
                 <button
                   type="button"
@@ -201,4 +329,3 @@ export const StaffPage: React.FC = () => {
     </div>
   );
 };
-

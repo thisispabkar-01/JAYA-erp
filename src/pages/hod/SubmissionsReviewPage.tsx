@@ -1,9 +1,13 @@
-import React, { useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { dbService, getCollegeTodayDate } from '../../services/db';
 import { useAuth } from '../../context/AuthContext';
-import { 
-  Award, CheckCircle2, RotateCcw, FileText, Download, ShieldCheck, 
-  AlertCircle, ChevronRight, Eye, Calendar, User, MessageSquare
+import {
+  Award,
+  CheckCircle2,
+  RotateCcw,
+  FileText,
+  Download,
+  MessageSquare,
 } from 'lucide-react';
 import { ClassDailyReport, AttendanceStatus } from '../../types';
 import * as XLSX from 'xlsx';
@@ -12,58 +16,114 @@ import autoTable from 'jspdf-autotable';
 
 export const SubmissionsReviewPage: React.FC = () => {
   const { user } = useAuth();
+  const isPrincipal = user?.role === 'PRINCIPAL';
+  const [refreshTick, setRefreshTick] = useState(0);
+
+  const departments = useMemo(() => dbService.getDepartments(), []);
+  const [selectedDept, setSelectedDept] = useState<string>(
+    isPrincipal ? 'ALL' : user?.departmentCode || 'CSE'
+  );
+  const deptScope = isPrincipal ? selectedDept : user?.departmentCode || 'CSE';
+
+  const classes = useMemo(
+    () => (deptScope === 'ALL' ? dbService.getClasses() : dbService.getClasses(deptScope)),
+    [deptScope]
+  );
+
   const [selectedDate, setSelectedDate] = useState<string>(getCollegeTodayDate());
-  const [selectedClassId, setSelectedClassId] = useState<string>('cls-3-cse-a');
+  const [selectedClassId, setSelectedClassId] = useState<string>(() => classes[0]?.id || 'cls-3-cse-a');
   const [remarks, setRemarks] = useState<string>('');
   const [actionSuccess, setActionSuccess] = useState<string | null>(null);
 
-  const classes = dbService.getClasses();
+  useEffect(() => {
+    if (classes.length > 0 && !classes.some(c => c.id === selectedClassId)) {
+      setSelectedClassId(classes[0].id);
+    }
+  }, [classes, selectedClassId]);
+
   const activeClass = dbService.getClassById(selectedClassId);
+  const deptName =
+    departments.find(d => d.code === activeClass?.departmentCode)?.name ||
+    activeClass?.departmentCode ||
+    'Department';
   const consolidation = dbService.getDailyConsolidationStatus(selectedClassId, selectedDate);
   const students = dbService.getStudents(selectedClassId);
   const existingReport = dbService.getClassDailyReport(selectedClassId, selectedDate);
+  const sessions = dbService.getAttendanceSessions(selectedDate, selectedClassId);
 
-  // If no report object exists yet, synthesize a reviewable draft snapshot
-  const report: ClassDailyReport = existingReport || {
-    id: `rep-${selectedClassId}-${selectedDate}`,
-    classId: selectedClassId,
-    className: activeClass?.name || 'Class',
-    date: selectedDate,
-    ccStaffId: activeClass?.permanentCcStaffId || 'staff-01',
-    ccStaffName: activeClass?.permanentCcStaffName || 'Prof. S. Karthikeyan',
-    isTemporaryCC: false,
-    status: 'SUBMITTED',
-    scheduledPeriods: 6,
-    submittedPeriods: consolidation.submittedCount,
-    totalStudents: students.length,
-    studentAttendanceSummary: students.map((st, i) => ({
-      studentId: st.id,
-      regNo: st.regNo,
-      name: st.name,
-      periodStatuses: {
-        1: i === 4 ? 'ABSENT' : 'PRESENT',
-        2: i === 4 ? 'ABSENT' : 'PRESENT',
-        3: i === 7 ? 'ON_DUTY' : 'PRESENT',
-        4: 'PRESENT',
-        5: 'PRESENT',
-        6: 'PRESENT'
-      },
-      attendedCount: i === 4 ? 4 : 6,
-      absentCount: i === 4 ? 2 : 0,
-      odCount: i === 7 ? 1 : 0
-    })),
-    version: 1
+  // Build real live snapshot from actual recorded sessions if CC hasn't submitted yet
+  const report: ClassDailyReport = useMemo(() => {
+    if (existingReport) return existingReport;
+    const activeCC = dbService.getActiveCCForClass(selectedClassId, selectedDate);
+    const studentAttendanceSummary = students.map(st => {
+      const periodStatuses: Record<number, AttendanceStatus> = {};
+      let attendedCount = 0;
+      let absentCount = 0;
+      let odCount = 0;
+
+      sessions.forEach(sess => {
+        const rec = dbService
+          .getAttendanceRecordsForSession(sess.id)
+          .find(r => r.studentId === st.id);
+        if (rec) {
+          periodStatuses[sess.periodNumber] = rec.status;
+          if (rec.status === 'PRESENT') attendedCount++;
+          else if (rec.status === 'ON_DUTY') {
+            odCount++;
+            attendedCount++;
+          } else if (rec.status === 'ABSENT') absentCount++;
+        }
+      });
+
+      return {
+        studentId: st.id,
+        regNo: st.regNo,
+        name: st.name,
+        periodStatuses,
+        attendedCount,
+        absentCount,
+        odCount,
+      };
+    });
+
+    return {
+      id: `rep-${selectedClassId}-${selectedDate}`,
+      classId: selectedClassId,
+      className: activeClass?.name || 'Class',
+      date: selectedDate,
+      ccStaffId: activeCC.staffId,
+      ccStaffName: activeCC.staffName,
+      isTemporaryCC: activeCC.isTemporary,
+      status: 'DRAFT',
+      scheduledPeriods: 6,
+      submittedPeriods: consolidation.submittedCount,
+      totalStudents: students.length,
+      studentAttendanceSummary,
+      version: 1,
+    };
+  }, [existingReport, selectedClassId, selectedDate, activeClass, students, sessions, consolidation.submittedCount, refreshTick]);
+
+  const ensureReportExistsBeforeReview = () => {
+    if (!existingReport && user) {
+      dbService.submitDailyReportToHOD(selectedClassId, selectedDate, {
+        id: user.id,
+        name: user.name,
+        role: user.role,
+      });
+    }
   };
 
   const handleApprove = () => {
     if (!user) return;
+    ensureReportExistsBeforeReview();
     const res = dbService.reviewDailyReport(
       report.id,
       'APPROVE',
-      remarks || 'Daily attendance verified and approved by HOD.',
+      remarks || `Daily attendance verified and approved by ${user.role === 'PRINCIPAL' ? 'Principal' : 'HOD'}.`,
       { id: user.id, name: user.name, role: user.role }
     );
     if (res.success) {
+      setRefreshTick(t => t + 1);
       setActionSuccess('Attendance report has been officially approved and locked against modifications.');
       setTimeout(() => setActionSuccess(null), 5000);
     }
@@ -75,6 +135,7 @@ export const SubmissionsReviewPage: React.FC = () => {
       alert('Please specify the remarks/reason for returning the attendance report to the Class Coordinator.');
       return;
     }
+    ensureReportExistsBeforeReview();
     const res = dbService.reviewDailyReport(
       report.id,
       'RETURN',
@@ -82,12 +143,12 @@ export const SubmissionsReviewPage: React.FC = () => {
       { id: user.id, name: user.name, role: user.role }
     );
     if (res.success) {
+      setRefreshTick(t => t + 1);
       setActionSuccess('Report returned to Class Coordinator for correction. Notification sent.');
       setTimeout(() => setActionSuccess(null), 5000);
     }
   };
 
-  // Export to Excel
   const handleExportExcel = () => {
     const rows = report.studentAttendanceSummary.map((s, idx) => ({
       'S.No': idx + 1,
@@ -101,7 +162,7 @@ export const SubmissionsReviewPage: React.FC = () => {
       'Period 6': s.periodStatuses[6] || 'PENDING',
       'Attended Periods': s.attendedCount,
       'Absent Periods': s.absentCount,
-      'OD Periods': s.odCount
+      'OD Periods': s.odCount,
     }));
 
     const ws = XLSX.utils.json_to_sheet(rows);
@@ -110,14 +171,17 @@ export const SubmissionsReviewPage: React.FC = () => {
     XLSX.writeFile(wb, `${report.className}_Attendance_${selectedDate}.xlsx`);
   };
 
-  // Export to PDF
   const handleExportPDF = () => {
     const doc = new jsPDF('landscape');
     doc.setFontSize(14);
     doc.text('JAYA ENGINEERING COLLEGE - CHENNAI', 14, 15);
     doc.setFontSize(10);
-    doc.text(`Department of Computer Science and Engineering • Daily Attendance Report`, 14, 22);
-    doc.text(`Class: ${report.className} | Date: ${report.date} | Class Coordinator: ${report.ccStaffName} | Status: ${report.status}`, 14, 28);
+    doc.text(`Department of ${deptName} • Daily Attendance Report`, 14, 22);
+    doc.text(
+      `Class: ${report.className} | Date: ${report.date} | Class Coordinator: ${report.ccStaffName} | Status: ${report.status}`,
+      14,
+      28
+    );
 
     const tableData = report.studentAttendanceSummary.slice(0, 35).map((s, idx) => [
       idx + 1,
@@ -130,7 +194,7 @@ export const SubmissionsReviewPage: React.FC = () => {
       s.periodStatuses[5] || '-',
       s.periodStatuses[6] || '-',
       s.attendedCount,
-      s.absentCount
+      s.absentCount,
     ]);
 
     autoTable(doc, {
@@ -139,7 +203,7 @@ export const SubmissionsReviewPage: React.FC = () => {
       body: tableData,
       theme: 'grid',
       styles: { fontSize: 8 },
-      headStyles: { fillColor: [17, 24, 39] }
+      headStyles: { fillColor: [17, 24, 39] },
     });
 
     const finalY = (doc as any).lastAutoTable?.finalY || 150;
@@ -148,7 +212,7 @@ export const SubmissionsReviewPage: React.FC = () => {
     doc.text('Class Coordinator Signature', 20, finalY + 30);
 
     doc.text('__________________________', 220, finalY + 25);
-    doc.text('Head of Department (CSE)', 220, finalY + 30);
+    doc.text(`Head of Department (${activeClass?.departmentCode || 'DEPT'})`, 220, finalY + 30);
 
     doc.save(`${report.className}_Report_${selectedDate}.pdf`);
   };
@@ -163,14 +227,36 @@ export const SubmissionsReviewPage: React.FC = () => {
             <span>Class Coordinator Attendance Approvals</span>
           </h1>
           <p className="text-xs text-gray-500 mt-0.5">
-            Subject Staff → Class Coordinator → <strong>HOD Review & Official Sign-off</strong>
+            Subject Staff → Class Coordinator → <strong>{isPrincipal ? 'Principal / HOD Review' : `${user?.departmentCode} HOD Review & Sign-off`}</strong>
           </p>
         </div>
 
-        {/* Date & Class Selectors */}
+        {/* Selectors */}
         <div className="flex flex-wrap items-center gap-2 sm:gap-3 w-full sm:w-auto">
+          {isPrincipal && (
+            <div className="flex-1 sm:flex-initial">
+              <label className="block text-[10px] font-bold text-gray-400 uppercase tracking-wider mb-0.5">
+                Department
+              </label>
+              <select
+                value={selectedDept}
+                onChange={(e) => setSelectedDept(e.target.value)}
+                className="w-full sm:w-auto text-xs border border-gray-300 rounded-lg px-2.5 py-1.5 bg-white font-medium"
+              >
+                <option value="ALL">All Departments</option>
+                {departments.map(d => (
+                  <option key={d.id} value={d.code}>
+                    {d.code}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+
           <div className="flex-1 sm:flex-initial">
-            <label className="block text-[10px] font-bold text-gray-400 uppercase tracking-wider mb-0.5">Academic Date</label>
+            <label className="block text-[10px] font-bold text-gray-400 uppercase tracking-wider mb-0.5">
+              Academic Date
+            </label>
             <input
               type="date"
               value={selectedDate}
@@ -180,14 +266,18 @@ export const SubmissionsReviewPage: React.FC = () => {
           </div>
 
           <div className="flex-1 sm:flex-initial">
-            <label className="block text-[10px] font-bold text-gray-400 uppercase tracking-wider mb-0.5">Select Class</label>
+            <label className="block text-[10px] font-bold text-gray-400 uppercase tracking-wider mb-0.5">
+              Select Class
+            </label>
             <select
               value={selectedClassId}
               onChange={(e) => setSelectedClassId(e.target.value)}
               className="w-full sm:w-auto text-xs border border-gray-300 rounded-lg px-2.5 py-1.5 bg-white font-medium"
             >
               {classes.map(c => (
-                <option key={c.id} value={c.id}>{c.name}</option>
+                <option key={c.id} value={c.id}>
+                  {c.name}
+                </option>
               ))}
             </select>
           </div>
@@ -207,17 +297,25 @@ export const SubmissionsReviewPage: React.FC = () => {
           <div className="space-y-1">
             <div className="flex items-center gap-2">
               <span className="text-lg font-bold text-gray-900">{report.className}</span>
-              <span className={`px-2.5 py-0.5 rounded text-[11px] font-bold uppercase tracking-wider ${
-                report.status === 'APPROVED' ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' :
-                report.status === 'RETURNED' ? 'bg-rose-50 text-rose-700 border border-rose-200' :
-                'bg-amber-50 text-amber-700 border border-amber-200'
-              }`}>
+              <span
+                className={`px-2.5 py-0.5 rounded text-[11px] font-bold uppercase tracking-wider ${
+                  report.status === 'APPROVED'
+                    ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                    : report.status === 'RETURNED'
+                    ? 'bg-rose-50 text-rose-700 border border-rose-200'
+                    : report.status === 'DRAFT'
+                    ? 'bg-gray-100 text-gray-700 border border-gray-200'
+                    : 'bg-amber-50 text-amber-700 border border-amber-200'
+                }`}
+              >
                 {report.status} (Version {report.version})
               </span>
             </div>
             <p className="text-xs text-gray-500">
-              Submitted by Class Coordinator: <strong className="text-gray-800">{report.ccStaffName}</strong>
-              {report.isTemporaryCC && <span className="text-amber-600 font-semibold ml-1">(Temporary CC)</span>}
+              Class Coordinator: <strong className="text-gray-800">{report.ccStaffName}</strong>
+              {report.isTemporaryCC && (
+                <span className="text-amber-600 font-semibold ml-1">(Temporary CC)</span>
+              )}
               {' • '} Date: <strong className="text-gray-800">{report.date}</strong>
             </p>
           </div>
@@ -243,23 +341,27 @@ export const SubmissionsReviewPage: React.FC = () => {
         {/* Period-wise Submission Status Grid */}
         <div className="py-4 border-b border-gray-100">
           <p className="text-xs font-bold text-gray-700 uppercase tracking-wider mb-2">
-            Period-Wise Staff Submissions (Today)
+            Period-Wise Staff Submissions ({selectedDate})
           </p>
           <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-6 gap-2.5 text-xs">
             {consolidation.periodStatuses.map(p => (
-              <div 
+              <div
                 key={p.periodNumber}
                 className={`p-3 rounded-xl border ${
-                  p.isSubmitted 
-                    ? 'bg-emerald-50/50 border-emerald-200 text-emerald-900' 
+                  p.isSubmitted
+                    ? 'bg-emerald-50/50 border-emerald-200 text-emerald-900'
                     : 'bg-amber-50/40 border-amber-200 text-amber-900'
                 }`}
               >
                 <div className="flex items-center justify-between mb-1">
                   <span className="font-bold">Period {p.periodNumber}</span>
-                  <span className={`text-[10px] font-bold px-1.5 py-0.2 rounded ${
-                    p.isSubmitted ? 'bg-emerald-200 text-emerald-800' : 'bg-amber-200 text-amber-800'
-                  }`}>
+                  <span
+                    className={`text-[10px] font-bold px-1.5 py-0.2 rounded ${
+                      p.isSubmitted
+                        ? 'bg-emerald-200 text-emerald-800'
+                        : 'bg-amber-200 text-amber-800'
+                    }`}
+                  >
                     {p.isSubmitted ? 'SUBMITTED' : 'PENDING'}
                   </span>
                 </div>
@@ -270,7 +372,7 @@ export const SubmissionsReviewPage: React.FC = () => {
           </div>
         </div>
 
-        {/* Action Panel: Approve vs Return with Remarks */}
+        {/* Action Panel */}
         <div className="pt-4 flex flex-col md:flex-row items-end justify-between gap-4">
           <div className="w-full md:max-w-xl">
             <label className="block text-xs font-bold text-gray-700 mb-1 flex items-center gap-1">
@@ -299,7 +401,7 @@ export const SubmissionsReviewPage: React.FC = () => {
               className="flex-1 md:flex-none px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-xs shadow-md hover:shadow-emerald-500/20 transition flex items-center justify-center gap-1.5"
             >
               <CheckCircle2 className="w-4 h-4" />
-              <span>Approve & Lock Attendance</span>
+              <span>Approve &amp; Lock Attendance</span>
             </button>
           </div>
         </div>
@@ -344,12 +446,17 @@ export const SubmissionsReviewPage: React.FC = () => {
                     const st = s.periodStatuses[pNum];
                     return (
                       <td key={pNum} className="py-2 px-2 text-center">
-                        <span className={`inline-block px-1.5 py-0.5 rounded text-[10px] font-bold ${
-                          st === 'PRESENT' ? 'bg-emerald-100 text-emerald-800' :
-                          st === 'ABSENT' ? 'bg-rose-100 text-rose-800' :
-                          st === 'ON_DUTY' ? 'bg-sky-100 text-sky-800' :
-                          'bg-gray-100 text-gray-400'
-                        }`}>
+                        <span
+                          className={`inline-block px-1.5 py-0.5 rounded text-[10px] font-bold ${
+                            st === 'PRESENT'
+                              ? 'bg-emerald-100 text-emerald-800'
+                              : st === 'ABSENT'
+                              ? 'bg-rose-100 text-rose-800'
+                              : st === 'ON_DUTY'
+                              ? 'bg-sky-100 text-sky-800'
+                              : 'bg-gray-100 text-gray-400'
+                          }`}
+                        >
                           {st ? st.slice(0, 3) : '-'}
                         </span>
                       </td>
@@ -366,4 +473,3 @@ export const SubmissionsReviewPage: React.FC = () => {
     </div>
   );
 };
-

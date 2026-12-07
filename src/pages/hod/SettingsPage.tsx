@@ -1,16 +1,31 @@
 import React, { useState } from 'react';
-import { Settings, ShieldCheck, CheckCircle2, Clock, Globe, Bell } from 'lucide-react';
+import { dbService } from '../../services/db';
+import { useAuth } from '../../context/AuthContext';
+import { Settings, ShieldCheck, CheckCircle2, Clock } from 'lucide-react';
 
 export const SettingsPage: React.FC = () => {
-  const [minAttendance, setMinAttendance] = useState('75');
-  const [timezone, setTimezone] = useState('Asia/Kolkata');
-  const [periodsPerDay, setPeriodsPerDay] = useState('6');
-  const [autoLockHours, setAutoLockHours] = useState('24');
-  const [enableODInPercentage, setEnableODInPercentage] = useState(true);
+  const { user } = useAuth();
+  const initial = dbService.getSystemSettings();
+  const [minAttendance, setMinAttendance] = useState(String(initial.minAttendance));
+  const [timezone] = useState(initial.timezone);
+  const [periodsPerDay, setPeriodsPerDay] = useState(String(initial.periodsPerDay));
+  const [autoLockHours, setAutoLockHours] = useState(String(initial.autoLockHours));
+  const [enableODInPercentage, setEnableODInPercentage] = useState(initial.enableODInPercentage);
   const [saved, setSaved] = useState(false);
 
   const handleSave = (e: React.FormEvent) => {
     e.preventDefault();
+    if (!user) return;
+    dbService.saveSystemSettings(
+      {
+        minAttendance: Number(minAttendance) || 75,
+        timezone,
+        periodsPerDay: Number(periodsPerDay) || 6,
+        autoLockHours: Number(autoLockHours) || 24,
+        enableODInPercentage,
+      },
+      { id: user.id, name: user.name, role: user.role }
+    );
     setSaved(true);
     setTimeout(() => setSaved(false), 3000);
   };
@@ -20,7 +35,7 @@ export const SettingsPage: React.FC = () => {
       <div>
         <h1 className="text-xl font-bold text-gray-900 flex items-center gap-2">
           <Settings className="w-5 h-5 text-indigo-600" />
-          <span>Department ERP Policy & Configuration</span>
+          <span>ERP Policy &amp; Configuration</span>
         </h1>
         <p className="text-xs text-gray-500 mt-0.5">
           Academic attendance rules, institutional timezones, period timings, and lock policies.
@@ -30,12 +45,11 @@ export const SettingsPage: React.FC = () => {
       {saved && (
         <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs flex items-center gap-2 animate-in fade-in">
           <CheckCircle2 className="w-4 h-4 text-emerald-600 flex-shrink-0" />
-          <span>System configuration updated successfully. Policies applied department-wide.</span>
+          <span>System configuration saved and persisted successfully.</span>
         </div>
       )}
 
       <form onSubmit={handleSave} className="space-y-6">
-        {/* Attendance Policy */}
         <div className="bg-white p-6 rounded-2xl border border-gray-200 shadow-sm space-y-4">
           <h2 className="text-sm font-bold text-gray-900 flex items-center gap-2 pb-2 border-b border-gray-100">
             <ShieldCheck className="w-4 h-4 text-indigo-600" />
@@ -55,7 +69,9 @@ export const SettingsPage: React.FC = () => {
                 onChange={(e) => setMinAttendance(e.target.value)}
                 className="w-full border border-gray-300 rounded-lg p-2 bg-gray-50 focus:bg-white"
               />
-              <p className="text-[10px] text-gray-400 mt-1">Students below this percentage receive automated low-attendance warnings.</p>
+              <p className="text-[10px] text-gray-400 mt-1">
+                Students below this percentage receive automated low-attendance warnings.
+              </p>
             </div>
 
             <div>
@@ -68,7 +84,9 @@ export const SettingsPage: React.FC = () => {
                 value={timezone}
                 className="w-full border border-gray-200 rounded-lg p-2 bg-gray-100 text-gray-600 font-mono"
               />
-              <p className="text-[10px] text-gray-400 mt-1">Default college timezone for period timestamping & reporting.</p>
+              <p className="text-[10px] text-gray-400 mt-1">
+                Default college timezone for period timestamping &amp; reporting.
+              </p>
             </div>
           </div>
 
@@ -80,16 +98,17 @@ export const SettingsPage: React.FC = () => {
                 onChange={(e) => setEnableODInPercentage(e.target.checked)}
                 className="rounded text-indigo-600"
               />
-              <span>Count authorized On-Duty (OD) permissions as present in academic attendance calculations</span>
+              <span>
+                Count authorized On-Duty (OD) permissions as present in academic attendance calculations
+              </span>
             </label>
           </div>
         </div>
 
-        {/* Timetable & Workflow Lock */}
         <div className="bg-white p-6 rounded-2xl border border-gray-200 shadow-sm space-y-4">
           <h2 className="text-sm font-bold text-gray-900 flex items-center gap-2 pb-2 border-b border-gray-100">
             <Clock className="w-4 h-4 text-indigo-600" />
-            <span>Workflow & Lock Policies</span>
+            <span>Workflow &amp; Lock Policies</span>
           </h2>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
@@ -118,7 +137,9 @@ export const SettingsPage: React.FC = () => {
                 onChange={(e) => setAutoLockHours(e.target.value)}
                 className="w-full border border-gray-300 rounded-lg p-2 bg-gray-50 focus:bg-white"
               />
-              <p className="text-[10px] text-gray-400 mt-1">Prevents further edits after HOD approval.</p>
+              <p className="text-[10px] text-gray-400 mt-1">
+                Prevents further edits after HOD approval.
+              </p>
             </div>
           </div>
         </div>
@@ -128,11 +149,10 @@ export const SettingsPage: React.FC = () => {
             type="submit"
             className="px-5 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white font-semibold text-xs rounded-xl shadow-sm transition"
           >
-            Save Department Settings
+            Save Policy Settings
           </button>
         </div>
       </form>
     </div>
   );
 };
-

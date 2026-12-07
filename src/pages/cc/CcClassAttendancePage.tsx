@@ -1,18 +1,18 @@
 import React, { useState } from 'react';
 import { dbService, getCollegeTodayDate } from '../../services/db';
 import { useAuth } from '../../context/AuthContext';
-import { CheckSquare, Search, Download, Users } from 'lucide-react';
-import * as XLSX from 'xlsx';
+import { CheckSquare, Search } from 'lucide-react';
 
 export const CcClassAttendancePage: React.FC = () => {
+  const { user } = useAuth();
   const today = getCollegeTodayDate();
   const [selectedDate, setSelectedDate] = useState<string>(today);
   const [search, setSearch] = useState<string>('');
 
-  const targetClassId = 'cls-3-cse-a';
+  const targetClassId = user?.activeCcClassId || user?.ccClassIds?.[0] || 'cls-3-cse-a';
   const targetClass = dbService.getClassById(targetClassId);
   const students = dbService.getStudents(targetClassId);
-  const report = dbService.getClassDailyReport(targetClassId, selectedDate);
+  const sessions = dbService.getAttendanceSessions(selectedDate, targetClassId);
 
   const filtered = students.filter(s => {
     if (!search) return true;
@@ -76,21 +76,55 @@ export const CcClassAttendancePage: React.FC = () => {
               </tr>
             </thead>
             <tbody className="divide-y divide-gray-100 font-mono">
-              {filtered.map((s, idx) => (
-                <tr key={s.id} className="hover:bg-gray-50/70 transition">
-                  <td className="py-2.5 px-3 text-gray-400 font-sans">{idx + 1}</td>
-                  <td className="py-2.5 px-3 font-bold text-gray-900">{s.regNo}</td>
-                  <td className="py-2.5 px-3 font-sans font-medium text-gray-800">{s.name}</td>
-                  {[1, 2, 3, 4, 5, 6].map(pNum => (
-                    <td key={pNum} className="py-2.5 px-2 text-center">
-                      <span className="inline-block px-1.5 py-0.5 rounded text-[10px] font-bold bg-emerald-100 text-emerald-800">
-                        PRE
-                      </span>
+              {filtered.map((s, idx) => {
+                let attended = 0;
+                const statuses = [1, 2, 3, 4, 5, 6].map(pNum => {
+                  const sess = sessions.find(se => se.periodNumber === pNum);
+                  const rec = sess
+                    ? dbService
+                        .getAttendanceRecordsForSession(sess.id)
+                        .find(r => r.studentId === s.id)
+                    : undefined;
+                  if (rec && (rec.status === 'PRESENT' || rec.status === 'ON_DUTY')) {
+                    attended++;
+                  }
+                  return rec?.status;
+                });
+
+                return (
+                  <tr key={s.id} className="hover:bg-gray-50/70 transition">
+                    <td className="py-2.5 px-3 text-gray-400 font-sans">{idx + 1}</td>
+                    <td className="py-2.5 px-3 font-bold text-gray-900">{s.regNo}</td>
+                    <td className="py-2.5 px-3 font-sans font-medium text-gray-800">{s.name}</td>
+                    {statuses.map((st, pIdx) => (
+                      <td key={pIdx} className="py-2.5 px-2 text-center">
+                        <span
+                          className={`inline-block px-1.5 py-0.5 rounded text-[10px] font-bold ${
+                            st === 'PRESENT'
+                              ? 'bg-emerald-100 text-emerald-800'
+                              : st === 'ABSENT'
+                              ? 'bg-rose-100 text-rose-800'
+                              : st === 'ON_DUTY'
+                              ? 'bg-sky-100 text-sky-800'
+                              : 'bg-gray-100 text-gray-400'
+                          }`}
+                        >
+                          {st === 'PRESENT'
+                            ? 'PRE'
+                            : st === 'ABSENT'
+                            ? 'ABS'
+                            : st === 'ON_DUTY'
+                            ? 'OD'
+                            : '—'}
+                        </span>
+                      </td>
+                    ))}
+                    <td className="py-2.5 px-3 text-center font-bold text-emerald-600">
+                      {attended} / {sessions.length || 6}
                     </td>
-                  ))}
-                  <td className="py-2.5 px-3 text-center font-bold text-emerald-600">6 / 6</td>
-                </tr>
-              ))}
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </div>
@@ -98,4 +132,3 @@ export const CcClassAttendancePage: React.FC = () => {
     </div>
   );
 };
-

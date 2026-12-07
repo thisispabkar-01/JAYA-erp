@@ -1,7 +1,8 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
-import { AlertCircle, CheckSquare, X, CheckCircle2 } from 'lucide-react';
+import { dbService } from '../../services/db';
+import { AlertCircle, CheckSquare, X, CheckCircle2, Users } from 'lucide-react';
 
 export const LoginPage: React.FC = () => {
   const { login, isLoading } = useAuth();
@@ -10,23 +11,24 @@ export const LoginPage: React.FC = () => {
   const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
-  const [modalMode, setModalMode] = useState<'NONE' | 'FORGOT' | 'ACCESS'>('NONE');
+  const [modalMode, setModalMode] = useState<'NONE' | 'FORGOT' | 'ACCESS' | 'DIRECTORY'>('NONE');
   const [modalSubmitted, setModalSubmitted] = useState(false);
+
+  const hodAccounts = dbService.getStaff().filter(s => s.isHOD);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
     if (!identifier.trim()) {
-      setError('Please enter your Staff ID, Register Number, or Email.');
+      setError('Please enter your Principal ID, HOD ID, Staff ID, Register Number, or Email.');
       return;
     }
 
     const res = await login(identifier, password);
     if (res.success) {
-      const cleaned = identifier.trim().toLowerCase();
-      if (cleaned.includes('hod')) {
+      if (res.role === 'PRINCIPAL' || res.role === 'HOD') {
         navigate('/hod/dashboard');
-      } else if (cleaned.includes('staff') || cleaned.includes('@college.edu')) {
+      } else if (res.role === 'STAFF') {
         navigate('/staff/dashboard');
       } else {
         navigate('/student/dashboard');
@@ -137,7 +139,7 @@ export const LoginPage: React.FC = () => {
                 required
                 value={identifier}
                 onChange={(e) => setIdentifier(e.target.value)}
-                placeholder="e.g. HOD001, STAFF001, or 110824104031"
+                placeholder="e.g. PRIN001, HOD001, HOD_IT, STAFF001, or 110824104031"
                 className="w-full px-3.5 py-2.5 text-sm bg-white border border-[#DCD4C1] rounded-xl text-[#1B2A23] placeholder:text-[#98A19B] focus:outline-none focus:border-[#1A5E48]"
               />
             </div>
@@ -177,30 +179,44 @@ export const LoginPage: React.FC = () => {
             </button>
           </form>
 
-          <p className="text-xs text-[#647068]">
-            New here?{' '}
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[#647068]">
+            <span>
+              New here?{' '}
+              <button
+                type="button"
+                onClick={() => {
+                  setModalSubmitted(false);
+                  setModalMode('ACCESS');
+                }}
+                className="text-[#1A5E48] font-semibold underline underline-offset-2 hover:text-[#134A38]"
+              >
+                Ask for access
+              </button>
+            </span>
+
             <button
               type="button"
-              onClick={() => {
-                setModalSubmitted(false);
-                setModalMode('ACCESS');
-              }}
-              className="text-[#1A5E48] font-semibold underline underline-offset-2 hover:text-[#134A38]"
+              onClick={() => setModalMode('DIRECTORY')}
+              className="inline-flex items-center gap-1.5 text-[#1A5E48] font-semibold hover:text-[#134A38] underline underline-offset-2"
             >
-              Ask for access
-            </button>{' '}
-            and your HOD will approve it.
-          </p>
+              <Users className="w-3.5 h-3.5" />
+              <span>Principal &amp; HOD login IDs</span>
+            </button>
+          </div>
         </div>
       </div>
 
-      {/* FORGOT PASSWORD / ASK FOR ACCESS MODAL */}
+      {/* FORGOT PASSWORD / ASK FOR ACCESS / DIRECTORY MODAL */}
       {modalMode !== 'NONE' && (
         <div className="fixed inset-0 bg-black/40 backdrop-blur-xs flex items-center justify-center p-4 z-50">
-          <div className="bg-[#FAF7F0] border border-[#E5DFD0] rounded-2xl max-w-md w-full p-6 shadow-2xl space-y-4">
+          <div className={`bg-[#FAF7F0] border border-[#E5DFD0] rounded-2xl ${modalMode === 'DIRECTORY' ? 'max-w-2xl' : 'max-w-md'} w-full max-h-[85vh] overflow-y-auto p-6 shadow-2xl space-y-4`}>
             <div className="flex items-center justify-between">
               <h3 className="font-serif-display text-xl font-bold text-[#1B2A23]">
-                {modalMode === 'FORGOT' ? 'Reset password' : 'Ask for access'}
+                {modalMode === 'FORGOT'
+                  ? 'Reset password'
+                  : modalMode === 'DIRECTORY'
+                  ? 'Principal & Department HOD Profiles'
+                  : 'Ask for access'}
               </h3>
               <button
                 type="button"
@@ -211,7 +227,63 @@ export const LoginPage: React.FC = () => {
               </button>
             </div>
 
-            {modalSubmitted ? (
+            {modalMode === 'DIRECTORY' ? (
+              <div className="space-y-4 text-xs">
+                <div className="p-3.5 rounded-xl bg-[#DCF0E6] border border-[#BBDCCB] flex items-center justify-between gap-3">
+                  <div>
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-[#1A5E48]">
+                      College Principal (All Departments Access)
+                    </span>
+                    <p className="font-bold text-sm text-[#1B2A23]">Dr. R. Natarajan</p>
+                    <p className="font-mono text-[#536159]">ID: PRIN001 · principal@college.edu</p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIdentifier('PRIN001');
+                      setModalMode('NONE');
+                    }}
+                    className="px-3 py-1.5 rounded-lg bg-[#1A5E48] text-white font-semibold hover:bg-[#134A38]"
+                  >
+                    Use ID
+                  </button>
+                </div>
+
+                <div>
+                  <p className="font-bold text-[#1B2A23] mb-2">
+                    Department HOD Profiles ({hodAccounts.length} Departments — scoped to own dept)
+                  </p>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-72 overflow-y-auto pr-1">
+                    {hodAccounts.map(h => (
+                      <div
+                        key={h.id}
+                        className="p-2.5 rounded-xl bg-white border border-[#E5DFD0] flex items-center justify-between gap-2"
+                      >
+                        <div className="min-w-0">
+                          <span className="inline-block px-1.5 py-0.5 rounded bg-[#EFE9DC] text-[#15362B] font-bold text-[10px] mr-1.5">
+                            {h.departmentCode}
+                          </span>
+                          <span className="font-bold text-[#1B2A23] truncate">{h.name}</span>
+                          <p className="font-mono text-[11px] text-[#647068] truncate">
+                            {h.staffId} · {h.email}
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setIdentifier(h.staffId);
+                            setModalMode('NONE');
+                          }}
+                          className="px-2.5 py-1 rounded-lg border border-[#DCD4C1] bg-[#FAF7F0] hover:bg-[#EFE9DC] font-semibold text-[#1B2A23] flex-shrink-0"
+                        >
+                          Select
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            ) : modalSubmitted ? (
               <div className="p-4 rounded-xl bg-[#DCF0E6] border border-[#BBDCCB] text-[#1A5E48] text-xs flex items-start gap-2.5">
                 <CheckCircle2 className="w-4 h-4 mt-0.5 flex-shrink-0" />
                 <div>

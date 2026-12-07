@@ -1,5 +1,6 @@
-import React from 'react';
+import React, { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { useAuth } from '../../context/AuthContext';
 import { dbService, getCollegeTodayDate } from '../../services/db';
 import {
   ResponsiveContainer,
@@ -15,23 +16,52 @@ import {
 } from 'recharts';
 
 export const HodDashboardPage: React.FC = () => {
+  const { user } = useAuth();
   const navigate = useNavigate();
   const today = getCollegeTodayDate();
+  const isPrincipal = user?.role === 'PRINCIPAL';
 
-  const students = dbService.getStudents();
-  const classes = dbService.getClasses();
-  const departments = dbService.getDepartments();
-  const leaves = dbService.getStaffLeaves();
+  const allDepartments = dbService.getDepartments();
+  const [selectedDept, setSelectedDept] = useState<string>(
+    isPrincipal ? 'ALL' : user?.departmentCode || 'CSE'
+  );
+  const deptScope = isPrincipal ? selectedDept : user?.departmentCode || 'CSE';
+
+  const classes = useMemo(
+    () => (deptScope === 'ALL' ? dbService.getClasses() : dbService.getClasses(deptScope)),
+    [deptScope]
+  );
+  const classIds = useMemo(() => new Set(classes.map(c => c.id)), [classes]);
+
+  const students = useMemo(
+    () => (deptScope === 'ALL' ? dbService.getStudents() : dbService.getStudents(undefined, deptScope)),
+    [deptScope]
+  );
+  const staff = useMemo(
+    () => (deptScope === 'ALL' ? dbService.getStaff() : dbService.getStaff(deptScope)),
+    [deptScope]
+  );
+  const leaves = useMemo(
+    () => dbService.getStaffLeaves(undefined, deptScope),
+    [deptScope]
+  );
   const pendingLeaves = leaves.filter(l => l.status === 'PENDING');
-  const reports = dbService.getAllDailyReports();
+
+  const reports = useMemo(
+    () => dbService.getAllDailyReports().filter(r => classIds.has(r.classId)),
+    [classIds]
+  );
   const pendingReports = reports.filter(r => r.status === 'SUBMITTED');
-  const todaySessions = dbService.getAttendanceSessions(today);
+
+  const todaySessions = useMemo(
+    () => dbService.getAttendanceSessions(today).filter(s => classIds.has(s.classId)),
+    [today, classIds]
+  );
 
   const totalStudents = students.length;
   const totalClasses = classes.length;
   const pendingCCSubmissions = pendingReports.length;
 
-  // Real attendance mix from today's submitted sessions
   const totalPresent = todaySessions.reduce((acc, s) => acc + s.presentCount, 0);
   const totalAbsent = todaySessions.reduce((acc, s) => acc + s.absentCount, 0);
   const totalOD = todaySessions.reduce((acc, s) => acc + s.odCount, 0);
@@ -65,22 +95,34 @@ export const HodDashboardPage: React.FC = () => {
         ].filter(d => d.value > 0)
       : [{ name: 'No activity yet', value: 100, color: '#EFE9DC' }];
 
-  // Real department enrollment counts from student roster
-  const deptCounts = new Map<string, number>();
-  students.forEach(s => {
-    deptCounts.set(s.departmentCode, (deptCounts.get(s.departmentCode) || 0) + 1);
-  });
-  const topDepartments = Array.from(deptCounts.entries())
-    .sort((a, b) => b[1] - a[1])
-    .slice(0, 6)
-    .map(([code, count]) => ({ code, count }));
-  const maxDeptCount = Math.max(1, ...topDepartments.map(d => d.count));
+  // For Principal (ALL): show top departments; for HOD (or filtered dept): show classes in that department
+  const distributionBars = useMemo(() => {
+    if (isPrincipal && deptScope === 'ALL') {
+      const deptCounts = new Map<string, number>();
+      students.forEach(s => {
+        deptCounts.set(s.departmentCode, (deptCounts.get(s.departmentCode) || 0) + 1);
+      });
+      return Array.from(deptCounts.entries())
+        .sort((a, b) => b[1] - a[1])
+        .slice(0, 8)
+        .map(([label, count]) => ({ label, count }));
+    }
+    return classes
+      .map(c => ({
+        label: c.name,
+        count: students.filter(s => s.classId === c.id).length,
+      }))
+      .sort((a, b) => b.count - a.count);
+  }, [isPrincipal, deptScope, students, classes]);
 
-  // Real year-wise enrollment counts (Years 1–4)
+  const maxBarCount = Math.max(1, ...distributionBars.map(d => d.count));
+
   const yearData = [1, 2, 3, 4].map(yr => ({
     year: `Year ${yr}`,
     students: students.filter(s => s.year === yr).length,
   }));
+
+  const currentDeptObj = allDepartments.find(d => d.code === deptScope);
 
   return (
     <div className="space-y-6 max-w-7xl mx-auto">
@@ -88,13 +130,32 @@ export const HodDashboardPage: React.FC = () => {
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
         <div>
           <h1 className="font-serif-display text-2xl sm:text-3xl font-bold text-[#1B2A23]">
-            Dashboard
+            {isPrincipal
+              ? deptScope === 'ALL'
+                ? 'Principal Dashboard · All Departments'
+                : `Principal Overview · ${currentDeptObj?.code || deptScope}`
+              : `${user?.departmentCode || 'Department'} HOD Dashboard`}
           </h1>
           <p className="text-xs text-[#647068] mt-1">
-            {today} · {departments.length} departments · {totalStudents} enrolled students
+            {today} · {deptScope === 'ALL' ? `${allDepartments.length} departments` : currentDeptObj?.name || deptScope} · {staff.length} faculty · {totalStudents} enrolled students
           </p>
         </div>
+
         <div className="flex flex-wrap items-center gap-2">
+          {isPrincipal && (
+            <select
+              value={selectedDept}
+              onChange={(e) => setSelectedDept(e.target.value)}
+              className="px-3 py-2 rounded-xl bg-white border border-[#DCD4C1] text-xs font-semibold text-[#1B2A23]"
+            >
+              <option value="ALL">All Departments ({allDepartments.length})</option>
+              {allDepartments.map(d => (
+                <option key={d.id} value={d.code}>
+                  {d.code} — {d.name}
+                </option>
+              ))}
+            </select>
+          )}
           <button
             onClick={() => navigate('/hod/submissions')}
             className="px-4 py-2 rounded-xl bg-[#1A5E48] hover:bg-[#134A38] text-white text-xs font-semibold transition"
@@ -134,7 +195,7 @@ export const HodDashboardPage: React.FC = () => {
             {totalClasses}
           </p>
           <p className="text-[11px] text-[#647068] mt-1">
-            {departments.length} departments · {totalStudents} students
+            {staff.length} faculty · {totalStudents} students
           </p>
         </div>
 
@@ -143,7 +204,7 @@ export const HodDashboardPage: React.FC = () => {
           <p className="font-serif-display text-3xl font-bold text-[#1B2A23] mt-1">
             {pendingCCSubmissions}
           </p>
-          <p className="text-[11px] font-semibold text-[#945F00] mt-1">Waiting for HOD</p>
+          <p className="text-[11px] font-semibold text-[#945F00] mt-1">Waiting for approval</p>
         </div>
 
         <div className="erp-card p-4 col-span-2 sm:col-span-1">
@@ -155,7 +216,7 @@ export const HodDashboardPage: React.FC = () => {
         </div>
       </div>
 
-      {/* Charts Row 1: Attendance mix + Session lifecycle */}
+      {/* Charts Row 1 */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
         <div className="erp-card p-5">
           <h3 className="font-serif-display text-base font-bold text-[#1B2A23]">
@@ -248,26 +309,32 @@ export const HodDashboardPage: React.FC = () => {
         </div>
       </div>
 
-      {/* Charts Row 2: Top departments + Year-wise students */}
+      {/* Charts Row 2 */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
         <div className="erp-card p-5">
           <div>
             <h3 className="font-serif-display text-base font-bold text-[#1B2A23]">
-              Enrolled students by department
+              {isPrincipal && deptScope === 'ALL'
+                ? 'Enrolled students by department'
+                : `Enrolled students by class (${deptScope})`}
             </h3>
-            <p className="text-[11px] text-[#647068]">Top 6 departments from roster</p>
+            <p className="text-[11px] text-[#647068]">
+              {isPrincipal && deptScope === 'ALL'
+                ? 'Top departments from college roster'
+                : 'Section-wise student distribution'}
+            </p>
           </div>
-          <div className="mt-4 space-y-3">
-            {topDepartments.map(dept => (
-              <div key={dept.code} className="grid grid-cols-[64px_1fr_42px] items-center gap-3 text-xs">
-                <span className="font-bold text-[#1B2A23] truncate">{dept.code}</span>
+          <div className="mt-4 space-y-3 max-h-56 overflow-y-auto pr-1">
+            {distributionBars.map(item => (
+              <div key={item.label} className="grid grid-cols-[95px_1fr_42px] items-center gap-3 text-xs">
+                <span className="font-bold text-[#1B2A23] truncate">{item.label}</span>
                 <div className="relative h-3.5 rounded-full bg-[#EFE9DC] overflow-hidden">
                   <div
                     className="h-full rounded-full bg-[#1A5E48]"
-                    style={{ width: `${Math.round((dept.count / maxDeptCount) * 100)}%` }}
+                    style={{ width: `${Math.round((item.count / maxBarCount) * 100)}%` }}
                   />
                 </div>
-                <span className="text-right font-semibold text-[#1B2A23]">{dept.count}</span>
+                <span className="text-right font-semibold text-[#1B2A23]">{item.count}</span>
               </div>
             ))}
           </div>
@@ -302,7 +369,7 @@ export const HodDashboardPage: React.FC = () => {
         </div>
       </div>
 
-      {/* Waiting for review queue (live from dbService) */}
+      {/* Waiting for review queue */}
       <div className="erp-card p-5 space-y-3">
         <div className="flex items-center justify-between">
           <h3 className="font-serif-display text-base font-bold text-[#1B2A23]">
@@ -318,7 +385,7 @@ export const HodDashboardPage: React.FC = () => {
 
         {reports.length === 0 ? (
           <div className="py-6 text-center text-xs text-[#647068]">
-            No daily reports submitted by Class Coordinators yet.
+            No daily reports submitted by Class Coordinators in this scope yet.
           </div>
         ) : (
           <div className="divide-y divide-[#EFE9DC]">
@@ -369,6 +436,12 @@ export const HodDashboardPage: React.FC = () => {
           className="px-4 py-2 rounded-xl bg-white border border-[#DCD4C1] hover:bg-[#EFE9DC] text-xs font-semibold text-[#1B2A23] transition"
         >
           Students &amp; year roster
+        </button>
+        <button
+          onClick={() => navigate('/hod/staff')}
+          className="px-4 py-2 rounded-xl bg-white border border-[#DCD4C1] hover:bg-[#EFE9DC] text-xs font-semibold text-[#1B2A23] transition"
+        >
+          Faculty directory
         </button>
         <button
           onClick={() => navigate('/hod/classes')}

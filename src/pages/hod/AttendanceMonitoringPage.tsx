@@ -1,21 +1,26 @@
 import React, { useState } from 'react';
 import { dbService, getCollegeTodayDate } from '../../services/db';
+import { useAuth } from '../../context/AuthContext';
 import { ChevronRight } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 
 export const AttendanceMonitoringPage: React.FC = () => {
+  const { user } = useAuth();
+  const isPrincipal = user?.role === 'PRINCIPAL';
   const navigate = useNavigate();
   const today = getCollegeTodayDate();
   const [selectedDate, setSelectedDate] = useState<string>(today);
-  const [selectedDept, setSelectedDept] = useState<string>('CSE');
+  const [selectedDept, setSelectedDept] = useState<string>(
+    isPrincipal ? 'ALL' : user?.departmentCode || 'CSE'
+  );
   const [selectedYear, setSelectedYear] = useState<string>('ALL');
 
-  const classes = dbService.getClasses();
+  const deptScope = isPrincipal ? selectedDept : user?.departmentCode || 'CSE';
+  const classes = dbService.getClasses(deptScope === 'ALL' ? undefined : deptScope);
   const departments = dbService.getDepartments();
-  const students = dbService.getStudents();
+  const students = dbService.getStudents(undefined, deptScope === 'ALL' ? undefined : deptScope);
 
   const filteredClasses = classes.filter(cls => {
-    if (selectedDept !== 'ALL' && cls.departmentCode !== selectedDept) return false;
     if (selectedYear !== 'ALL' && cls.year !== Number(selectedYear)) return false;
     return true;
   });
@@ -25,26 +30,28 @@ export const AttendanceMonitoringPage: React.FC = () => {
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
         <div>
           <h1 className="font-serif-display text-2xl sm:text-3xl font-bold text-[#1B2A23]">
-            Live attendance
+            Live attendance {isPrincipal ? '' : `· ${user?.departmentCode}`}
           </h1>
           <p className="text-xs text-[#647068] mt-1">
-            Department, year &amp; section · {selectedDate}
+            {isPrincipal ? 'All departments, year & section' : `${user?.departmentCode} department, year & section`} · {selectedDate}
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <select
-            value={selectedDept}
-            onChange={(e) => setSelectedDept(e.target.value)}
-            className="text-xs font-semibold border border-[#DCD4C1] rounded-xl px-3.5 py-2 bg-white text-[#1B2A23]"
-          >
-            <option value="ALL">All Departments</option>
-            {departments.map(d => (
-              <option key={d.id} value={d.code}>
-                Dept: {d.code}
-              </option>
-            ))}
-          </select>
+          {isPrincipal && (
+            <select
+              value={selectedDept}
+              onChange={(e) => setSelectedDept(e.target.value)}
+              className="text-xs font-semibold border border-[#DCD4C1] rounded-xl px-3.5 py-2 bg-white text-[#1B2A23]"
+            >
+              <option value="ALL">All Departments</option>
+              {departments.map(d => (
+                <option key={d.id} value={d.code}>
+                  Dept: {d.code}
+                </option>
+              ))}
+            </select>
+          )}
           <select
             value={selectedYear}
             onChange={(e) => setSelectedYear(e.target.value)}

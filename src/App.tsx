@@ -59,7 +59,7 @@ const ProtectedRoute: React.FC<{ children: React.ReactNode; allowedRoles?: strin
 
   if (allowedRoles && !allowedRoles.includes(activeRole)) {
     // If active role is not in allowed, route to active dashboard
-    if (activeRole === 'HOD') return <Navigate to="/hod/dashboard" replace />;
+    if (activeRole === 'PRINCIPAL' || activeRole === 'HOD') return <Navigate to="/hod/dashboard" replace />;
     if (activeRole === 'CC') return <Navigate to="/cc/dashboard" replace />;
     if (activeRole === 'STAFF') return <Navigate to="/staff/dashboard" replace />;
     return <Navigate to="/student/dashboard" replace />;
@@ -72,7 +72,7 @@ const ProtectedRoute: React.FC<{ children: React.ReactNode; allowedRoles?: strin
 const RootRedirect: React.FC = () => {
   const { isAuthenticated, activeRole } = useAuth();
   if (!isAuthenticated) return <Navigate to="/login" replace />;
-  if (activeRole === 'HOD') return <Navigate to="/hod/dashboard" replace />;
+  if (activeRole === 'PRINCIPAL' || activeRole === 'HOD') return <Navigate to="/hod/dashboard" replace />;
   if (activeRole === 'CC') return <Navigate to="/cc/dashboard" replace />;
   if (activeRole === 'STAFF') return <Navigate to="/staff/dashboard" replace />;
   return <Navigate to="/student/dashboard" replace />;
@@ -88,11 +88,11 @@ export const App: React.FC = () => {
           <Route path="/login" element={<LoginPage />} />
           <Route path="/" element={<RootRedirect />} />
 
-          {/* HOD Administration Routes */}
+          {/* Principal & HOD Administration Routes */}
           <Route
             path="/hod"
             element={
-              <ProtectedRoute allowedRoles={['HOD']}>
+              <ProtectedRoute allowedRoles={['HOD', 'PRINCIPAL']}>
                 <AppLayout />
               </ProtectedRoute>
             }

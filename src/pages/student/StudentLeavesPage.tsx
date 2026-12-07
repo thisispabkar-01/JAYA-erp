@@ -1,8 +1,7 @@
 import React, { useState } from 'react';
 import { dbService, getCollegeTodayDate } from '../../services/db';
 import { useAuth } from '../../context/AuthContext';
-import { Calendar, Plus, CheckCircle2, AlertCircle, Clock } from 'lucide-react';
-import { StudentLeaveRequest } from '../../types';
+import { Calendar, Plus, CheckCircle2 } from 'lucide-react';
 
 export const StudentLeavesPage: React.FC = () => {
   const { user } = useAuth();
@@ -16,44 +15,30 @@ export const StudentLeavesPage: React.FC = () => {
   const [reason, setReason] = useState('Participating in State Level Technical Symposium / Hackathon');
   const [showApplyModal, setShowApplyModal] = useState(false);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
+  const [, setRefreshTick] = useState(0);
 
-  // In-memory student leaves
-  const [requests, setRequests] = useState<StudentLeaveRequest[]>([
-    {
-      id: 'req-01',
-      studentId,
-      studentName: user?.name || 'KARTHICK J',
-      regNo: user?.identifier || '110824104031',
-      classId: student?.classId || 'cls-3-cse-a',
-      className: student?.className || 'III CSE A',
-      leaveType: 'ON_DUTY',
-      startDate: '2026-11-04',
-      endDate: '2026-11-04',
-      reason: 'SEAD Hackathon presentation representation',
-      status: 'APPROVED',
-      remarks: 'Verified by Class Coordinator. Counted in attendance.',
-      createdAt: '2026-11-03T10:00:00Z'
-    }
-  ]);
+  const requests = dbService.getStudentLeaves(student?.id || studentId);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    const newReq: StudentLeaveRequest = {
-      id: `req-${Date.now()}`,
-      studentId,
-      studentName: user?.name || 'Student',
-      regNo: user?.identifier || '110824104031',
-      classId: student?.classId || 'cls-3-cse-a',
-      className: student?.className || 'III CSE A',
-      leaveType,
-      startDate,
-      endDate,
-      reason,
-      status: 'PENDING',
-      createdAt: new Date().toISOString()
-    };
+    if (!user) return;
 
-    setRequests(prev => [newReq, ...prev]);
+    dbService.submitStudentLeave(
+      {
+        studentId: student?.id || studentId,
+        studentName: student?.name || user.name || 'Student',
+        regNo: student?.regNo || user.identifier || '110824104031',
+        classId: student?.classId || 'cls-3-cse-a',
+        className: student?.className || 'III CSE A',
+        leaveType,
+        startDate,
+        endDate,
+        reason,
+      },
+      { id: user.id, name: user.name, role: user.role }
+    );
+
+    setRefreshTick(t => t + 1);
     setSuccessMsg('Leave/OD application forwarded to Class Coordinator and HOD for verification.');
     setShowApplyModal(false);
     setTimeout(() => setSuccessMsg(null), 4000);

@@ -1,29 +1,74 @@
-import React, { useState } from 'react';
-import { dbService, getCollegeTodayDate } from '../../services/db';
+import React, { useEffect, useMemo, useState } from 'react';
+import { dbService } from '../../services/db';
 import { useAuth } from '../../context/AuthContext';
-import { Layers, Calendar, Clock, MapPin, User, CheckCircle2, Plus, X } from 'lucide-react';
-import { PracticalSession } from '../../types';
+import { Layers, Calendar, Clock, User, CheckCircle2, Plus, X } from 'lucide-react';
 
 export const PracticalsPage: React.FC = () => {
   const { user } = useAuth();
-  const practicals = dbService.getPracticals();
-  const classes = dbService.getClasses();
-  const subjects = dbService.getSubjects().filter(s => s.type === 'PRACTICAL');
-  const staff = dbService.getStaff();
+  const isPrincipal = user?.role === 'PRINCIPAL';
+  const [refreshTick, setRefreshTick] = useState(0);
+
+  const departments = useMemo(() => dbService.getDepartments(), []);
+  const [selectedDept, setSelectedDept] = useState<string>(
+    isPrincipal ? 'ALL' : user?.departmentCode || 'CSE'
+  );
+  const deptScope = isPrincipal ? selectedDept : user?.departmentCode || 'CSE';
+  const deptIdScope = useMemo(
+    () => (deptScope === 'ALL' ? 'ALL' : departments.find(d => d.code === deptScope)?.id || 'ALL'),
+    [deptScope, departments]
+  );
+
+  const practicals = useMemo(
+    () => dbService.getPracticals(undefined, deptIdScope),
+    [deptIdScope, refreshTick]
+  );
+  const classes = useMemo(
+    () => (deptScope === 'ALL' ? dbService.getClasses() : dbService.getClasses(deptScope)),
+    [deptScope]
+  );
 
   const [showAddModal, setShowAddModal] = useState(false);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
 
-  // Form
-  const [labName, setLabName] = useState('Artificial Intelligence & Ethics Lab');
+  const [labName, setLabName] = useState('Departmental Practical Laboratory');
   const [classId, setClassId] = useState(classes[0]?.id || '');
-  const [subjectId, setSubjectId] = useState(subjects[0]?.id || 'sub-ccs345');
+  const [subjectId, setSubjectId] = useState('');
   const [batch, setBatch] = useState('Batch 1 (Roll 1-30)');
   const [date, setDate] = useState('2026-11-10');
   const [startTime, setStartTime] = useState('13:00');
   const [endTime, setEndTime] = useState('14:40');
-  const [facultyStaffId, setFacultyStaffId] = useState(staff[4]?.id || '');
+  const [facultyStaffId, setFacultyStaffId] = useState('');
   const [labAssistantStaffName, setLabAssistantStaffName] = useState('Mr. R. Rajesh');
+
+  useEffect(() => {
+    if (classes.length > 0 && !classes.some(c => c.id === classId)) {
+      setClassId(classes[0].id);
+    }
+  }, [classes, classId]);
+
+  const selectedClassObj = dbService.getClassById(classId);
+  const modalSubjects = useMemo(() => {
+    const allSubs = dbService.getSubjects(selectedClassObj?.departmentId || deptIdScope);
+    const labSubs = allSubs.filter(s => s.type === 'PRACTICAL');
+    return labSubs.length > 0 ? labSubs : allSubs;
+  }, [selectedClassObj?.departmentId, deptIdScope]);
+
+  const modalStaff = useMemo(
+    () => dbService.getStaff(selectedClassObj?.departmentCode || deptScope),
+    [selectedClassObj?.departmentCode, deptScope]
+  );
+
+  useEffect(() => {
+    if (modalSubjects.length > 0 && !modalSubjects.some(s => s.id === subjectId)) {
+      setSubjectId(modalSubjects[0].id);
+    }
+  }, [modalSubjects, subjectId]);
+
+  useEffect(() => {
+    if (modalStaff.length > 0 && !modalStaff.some(s => s.id === facultyStaffId)) {
+      setFacultyStaffId(modalStaff.find(s => !s.isHOD)?.id || modalStaff[0].id);
+    }
+  }, [modalStaff, facultyStaffId]);
 
   const handleCreatePractical = (e: React.FormEvent) => {
     e.preventDefault();
@@ -33,11 +78,11 @@ export const PracticalsPage: React.FC = () => {
     const targetSubject = dbService.getSubjects().find(s => s.id === subjectId);
     const targetStaff = dbService.getStaffById(facultyStaffId);
 
-    const newPrac = dbService.addPractical(
+    dbService.addPractical(
       {
         labName,
         subjectId,
-        subjectCode: targetSubject?.code || 'CCS345',
+        subjectCode: targetSubject?.code || 'LAB',
         subjectName: targetSubject?.name || 'Lab Session',
         classId,
         className: targetClass?.name || 'Class',
@@ -48,13 +93,14 @@ export const PracticalsPage: React.FC = () => {
         facultyStaffId,
         facultyStaffName: targetStaff?.name || 'Faculty',
         labAssistantStaffName,
-        totalStudents: 30
+        totalStudents: 30,
       },
       { id: user.id, name: user.name, role: user.role }
     );
 
     setSuccessMsg(`Practical laboratory session scheduled for ${batch} on ${date}.`);
     setShowAddModal(false);
+    setRefreshTick(t => t + 1);
     setTimeout(() => setSuccessMsg(null), 4000);
   };
 
@@ -64,20 +110,36 @@ export const PracticalsPage: React.FC = () => {
         <div>
           <h1 className="text-xl font-bold text-gray-900 flex items-center gap-2">
             <Layers className="w-5 h-5 text-indigo-600" />
-            <span>Practical & Laboratory Management</span>
+            <span>Practical &amp; Laboratory Management</span>
           </h1>
           <p className="text-xs text-gray-500 mt-0.5">
-            Configure laboratory batches, assign lab instructors and technical assistants, and maintain separate practical records.
+            Configure laboratory batches, assign lab instructors and technical assistants.
           </p>
         </div>
 
-        <button
-          onClick={() => setShowAddModal(true)}
-          className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white font-semibold text-xs rounded-xl shadow-sm transition flex items-center gap-1.5"
-        >
-          <Plus className="w-4 h-4" />
-          <span>New Practical Session</span>
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          {isPrincipal && (
+            <select
+              value={selectedDept}
+              onChange={(e) => setSelectedDept(e.target.value)}
+              className="text-xs font-semibold border border-gray-300 rounded-xl px-3 py-2 bg-white"
+            >
+              <option value="ALL">All Departments</option>
+              {departments.map(d => (
+                <option key={d.id} value={d.code}>
+                  {d.code}
+                </option>
+              ))}
+            </select>
+          )}
+          <button
+            onClick={() => setShowAddModal(true)}
+            className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white font-semibold text-xs rounded-xl shadow-sm transition flex items-center gap-1.5"
+          >
+            <Plus className="w-4 h-4" />
+            <span>New Practical Session</span>
+          </button>
+        </div>
       </div>
 
       {successMsg && (
@@ -87,46 +149,54 @@ export const PracticalsPage: React.FC = () => {
         </div>
       )}
 
-      {/* PRACTICALS LIST */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        {practicals.map((p) => (
-          <div key={p.id} className="bg-white rounded-2xl border border-gray-200/80 shadow-sm p-5 space-y-3">
-            <div className="flex items-start justify-between">
-              <div>
-                <span className="px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider bg-sky-50 text-sky-700 border border-sky-100">
-                  {p.batch}
+      {practicals.length === 0 ? (
+        <div className="bg-white rounded-2xl border border-gray-200 p-8 text-center text-xs text-gray-500">
+          No practical sessions scheduled for this department yet.
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          {practicals.map((p) => (
+            <div key={p.id} className="bg-white rounded-2xl border border-gray-200/80 shadow-sm p-5 space-y-3">
+              <div className="flex items-start justify-between">
+                <div>
+                  <span className="px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider bg-sky-50 text-sky-700 border border-sky-100">
+                    {p.batch}
+                  </span>
+                  <h3 className="text-base font-bold text-gray-900 mt-1">{p.labName}</h3>
+                  <p className="text-xs text-gray-500 font-medium">
+                    {p.subjectCode} - {p.subjectName}
+                  </p>
+                </div>
+                <span className="text-xs font-bold px-2.5 py-1 bg-gray-100 text-gray-800 rounded-lg">
+                  {p.className}
                 </span>
-                <h3 className="text-base font-bold text-gray-900 mt-1">{p.labName}</h3>
-                <p className="text-xs text-gray-500 font-medium">{p.subjectCode} - {p.subjectName}</p>
               </div>
-              <span className="text-xs font-bold px-2.5 py-1 bg-gray-100 text-gray-800 rounded-lg">
-                {p.className}
-              </span>
-            </div>
 
-            <div className="grid grid-cols-2 gap-2 text-xs text-gray-600 pt-2 border-t border-gray-100">
-              <div className="flex items-center gap-1.5">
-                <Calendar className="w-3.5 h-3.5 text-gray-400" />
-                <span className="font-medium font-mono">{p.date}</span>
-              </div>
-              <div className="flex items-center gap-1.5">
-                <Clock className="w-3.5 h-3.5 text-gray-400" />
-                <span>{p.startTime} - {p.endTime}</span>
-              </div>
-              <div className="flex items-center gap-1.5 truncate">
-                <User className="w-3.5 h-3.5 text-gray-400" />
-                <span className="truncate">Faculty: {p.facultyStaffName}</span>
-              </div>
-              <div className="flex items-center gap-1.5 truncate">
-                <User className="w-3.5 h-3.5 text-gray-400" />
-                <span className="truncate">Assistant: {p.labAssistantStaffName || 'Lab Staff'}</span>
+              <div className="grid grid-cols-2 gap-2 text-xs text-gray-600 pt-2 border-t border-gray-100">
+                <div className="flex items-center gap-1.5">
+                  <Calendar className="w-3.5 h-3.5 text-gray-400" />
+                  <span className="font-medium font-mono">{p.date}</span>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <Clock className="w-3.5 h-3.5 text-gray-400" />
+                  <span>
+                    {p.startTime} - {p.endTime}
+                  </span>
+                </div>
+                <div className="flex items-center gap-1.5 truncate">
+                  <User className="w-3.5 h-3.5 text-gray-400" />
+                  <span className="truncate">Faculty: {p.facultyStaffName}</span>
+                </div>
+                <div className="flex items-center gap-1.5 truncate">
+                  <User className="w-3.5 h-3.5 text-gray-400" />
+                  <span className="truncate">Assistant: {p.labAssistantStaffName || 'Lab Staff'}</span>
+                </div>
               </div>
             </div>
-          </div>
-        ))}
-      </div>
+          ))}
+        </div>
+      )}
 
-      {/* CREATE PRACTICAL MODAL */}
       {showAddModal && (
         <div className="fixed inset-0 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4 z-50">
           <div className="bg-white rounded-2xl max-w-lg w-full p-6 shadow-2xl border border-gray-100 animate-in fade-in zoom-in-95">
@@ -145,7 +215,6 @@ export const PracticalsPage: React.FC = () => {
                   required
                   value={labName}
                   onChange={(e) => setLabName(e.target.value)}
-                  placeholder="e.g. AI & Ethics Lab / Networks Lab"
                   className="w-full border border-gray-300 rounded-lg p-2 bg-white"
                 />
               </div>
@@ -159,7 +228,9 @@ export const PracticalsPage: React.FC = () => {
                     className="w-full border border-gray-300 rounded-lg p-2 bg-white"
                   >
                     {classes.map(c => (
-                      <option key={c.id} value={c.id}>{c.name}</option>
+                      <option key={c.id} value={c.id}>
+                        {c.name}
+                      </option>
                     ))}
                   </select>
                 </div>
@@ -171,7 +242,6 @@ export const PracticalsPage: React.FC = () => {
                     required
                     value={batch}
                     onChange={(e) => setBatch(e.target.value)}
-                    placeholder="e.g. Batch 1 (Roll 1-30)"
                     className="w-full border border-gray-300 rounded-lg p-2 bg-white"
                   />
                 </div>
@@ -184,13 +254,11 @@ export const PracticalsPage: React.FC = () => {
                   onChange={(e) => setSubjectId(e.target.value)}
                   className="w-full border border-gray-300 rounded-lg p-2 bg-white"
                 >
-                  {subjects.length > 0 ? (
-                    subjects.map(s => (
-                      <option key={s.id} value={s.id}>{s.code} - {s.name}</option>
-                    ))
-                  ) : (
-                    <option value="sub-ccs345">CCS345 - Ethics and AI Laboratory</option>
-                  )}
+                  {modalSubjects.map(s => (
+                    <option key={s.id} value={s.id}>
+                      {s.code} - {s.name}
+                    </option>
+                  ))}
                 </select>
               </div>
 
@@ -235,8 +303,10 @@ export const PracticalsPage: React.FC = () => {
                     onChange={(e) => setFacultyStaffId(e.target.value)}
                     className="w-full border border-gray-300 rounded-lg p-2 bg-white"
                   >
-                    {staff.map(s => (
-                      <option key={s.id} value={s.id}>{s.name} ({s.staffId})</option>
+                    {modalStaff.map(s => (
+                      <option key={s.id} value={s.id}>
+                        {s.name} ({s.staffId})
+                      </option>
                     ))}
                   </select>
                 </div>
@@ -247,7 +317,6 @@ export const PracticalsPage: React.FC = () => {
                     required
                     value={labAssistantStaffName}
                     onChange={(e) => setLabAssistantStaffName(e.target.value)}
-                    placeholder="e.g. Mr. R. Rajesh"
                     className="w-full border border-gray-300 rounded-lg p-2 bg-white"
                   />
                 </div>
@@ -275,4 +344,3 @@ export const PracticalsPage: React.FC = () => {
     </div>
   );
 };
-

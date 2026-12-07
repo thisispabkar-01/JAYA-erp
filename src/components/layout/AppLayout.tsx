@@ -41,16 +41,80 @@ export const AppLayout: React.FC = () => {
   const location = useLocation();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [showNotifMenu, setShowNotifMenu] = useState(false);
+  const [, setNotifTick] = useState(0);
 
   const notifications = user ? dbService.getNotifications(user.id) : [];
   const unreadCount = notifications.filter(n => !n.isRead).length;
 
-  const handleMarkNotifRead = (id: string) => {
-    dbService.markNotificationRead(id);
+  const getNotificationTarget = (n: (typeof notifications)[number]): { path: string; portal?: 'STAFF' | 'CC' } => {
+    const titleLower = n.title.toLowerCase();
+    const recId = n.relatedRecordId || '';
+
+    if (user?.role === 'HOD' || user?.role === 'PRINCIPAL') {
+      if (n.type === 'TIMETABLE') return { path: '/hod/timetable' };
+      if (n.type === 'LEAVE') {
+        const isStudentLeave = recId.startsWith('st-leave-') || titleLower.includes('student');
+        return { path: isStudentLeave ? '/hod/leaves?tab=student' : '/hod/leaves' };
+      }
+      if (n.type === 'SUBMISSION' || n.type === 'APPROVAL') return { path: '/hod/submissions' };
+      if (n.type === 'EXAM') return { path: '/hod/examinations' };
+      if (titleLower.includes('temporary')) return { path: '/hod/cc-allocation' };
+      if (titleLower.includes('coordinator')) return { path: '/hod/class-staff' };
+      return { path: '/hod/dashboard' };
+    }
+
+    if (user?.role === 'STAFF') {
+      if (n.type === 'TIMETABLE') return { path: '/staff/timetable', portal: 'STAFF' };
+      if (n.type === 'LEAVE') {
+        const isStudentLeave = recId.startsWith('st-leave-') || titleLower.includes('student');
+        if (isStudentLeave && user.isCC) {
+          return { path: '/cc/submissions', portal: 'CC' };
+        }
+        return { path: '/staff/leaves', portal: 'STAFF' };
+      }
+      if (n.type === 'SUBMISSION') {
+        return user.isCC
+          ? { path: '/cc/consolidation', portal: 'CC' }
+          : { path: '/staff/history', portal: 'STAFF' };
+      }
+      if (n.type === 'APPROVAL') {
+        return user.isCC
+          ? { path: '/cc/submissions', portal: 'CC' }
+          : { path: '/staff/dashboard', portal: 'STAFF' };
+      }
+      if (n.type === 'SYSTEM' && (titleLower.includes('coordinator') || titleLower.includes('cc'))) {
+        return user.isCC
+          ? { path: '/cc/dashboard', portal: 'CC' }
+          : { path: '/staff/classes', portal: 'STAFF' };
+      }
+      return { path: '/staff/dashboard', portal: 'STAFF' };
+    }
+
+    // STUDENT
+    if (n.type === 'TIMETABLE') return { path: '/student/timetable' };
+    if (n.type === 'LEAVE' || n.type === 'APPROVAL') return { path: '/student/leaves' };
+    if (n.type === 'EXAM') return { path: '/student/examinations' };
+    if (n.type === 'SUBMISSION') return { path: '/student/attendance' };
+    return { path: '/student/dashboard' };
+  };
+
+  const handleNotificationClick = (n: (typeof notifications)[number]) => {
+    dbService.markNotificationRead(n.id);
+    setNotifTick(t => t + 1);
+    setShowNotifMenu(false);
+
+    const target = getNotificationTarget(n);
+    if (target.portal && user?.role === 'STAFF') {
+      switchActivePortal(target.portal);
+    }
+    navigate(target.path);
   };
 
   const handleMarkAllRead = () => {
-    if (user) dbService.markAllNotificationsRead(user.id);
+    if (user) {
+      dbService.markAllNotificationsRead(user.id);
+      setNotifTick(t => t + 1);
+    }
   };
 
   const hodGroups: NavGroup[] = [
@@ -66,8 +130,8 @@ export const AppLayout: React.FC = () => {
       section: 'People and Places',
       items: [
         { label: 'Students & roster', path: '/hod/students', icon: Users },
-        { label: 'Faculty directory', path: '/hod/staff', icon: UserCheck },
-        { label: 'Classes & sections', path: '/hod/classes', icon: Building2 },
+        { label: user?.role === 'PRINCIPAL' ? 'Faculty & HOD directory' : 'Faculty directory', path: '/hod/staff', icon: UserCheck },
+        { label: user?.role === 'PRINCIPAL' ? 'Departments & classes' : 'Classes & sections', path: '/hod/classes', icon: Building2 },
       ],
     },
     {
@@ -155,13 +219,25 @@ export const AppLayout: React.FC = () => {
   ];
 
   const currentGroups =
-    activeRole === 'HOD'
+    activeRole === 'HOD' || activeRole === 'PRINCIPAL'
       ? hodGroups
       : activeRole === 'CC'
       ? ccGroups
       : activeRole === 'STAFF'
       ? staffGroups
       : studentGroups;
+
+  const activeCcClass = user?.activeCcClassId ? dbService.getClassById(user.activeCcClassId) : undefined;
+  const roleBadgeLabel =
+    activeRole === 'PRINCIPAL'
+      ? 'Principal · All Departments'
+      : activeRole === 'HOD'
+      ? `HOD · ${user?.departmentCode || 'DEPT'}`
+      : activeRole === 'CC'
+      ? `Class Coord · ${activeCcClass?.name || user?.departmentCode || ''}`
+      : activeRole === 'STAFF'
+      ? `Faculty · ${user?.departmentCode || ''}`
+      : `Student · ${user?.departmentCode || ''}`;
 
   const initials =
     user?.name
@@ -206,7 +282,7 @@ export const AppLayout: React.FC = () => {
           <div className="text-[10px] font-bold text-[#8FA99E] uppercase tracking-wider mb-1.5 flex items-center justify-between">
             <span>Role Duty</span>
             <span className="px-1.5 py-0.5 rounded bg-[#1E4739] text-[#E5A93C] font-mono text-[9px]">
-              III CSE A
+              {activeCcClass?.name || user.departmentCode}
             </span>
           </div>
           <div className="grid grid-cols-2 gap-1 bg-[#0B1E17] p-1 rounded-lg text-[11px]">
@@ -426,17 +502,18 @@ export const AppLayout: React.FC = () => {
                         No notifications yet.
                       </div>
                     ) : (
-                      notifications.slice(0, 6).map(n => (
-                        <div
+                      notifications.slice(0, 10).map(n => (
+                        <button
                           key={n.id}
-                          onClick={() => handleMarkNotifRead(n.id)}
-                          className={`p-3 text-xs hover:bg-[#FAF7F0] cursor-pointer transition ${
+                          type="button"
+                          onClick={() => handleNotificationClick(n)}
+                          className={`w-full text-left p-3 text-xs hover:bg-[#FAF7F0] cursor-pointer transition block ${
                             !n.isRead ? 'bg-[#E6F2EC]/50' : ''
                           }`}
                         >
-                          <div className="flex items-center justify-between mb-1">
+                          <div className="flex items-center justify-between mb-1 gap-2">
                             <span className="font-semibold text-[#1B2A23]">{n.title}</span>
-                            <span className="text-[10px] text-[#7A847D]">
+                            <span className="text-[10px] text-[#7A847D] flex-shrink-0">
                               {new Date(n.createdAt).toLocaleTimeString([], {
                                 hour: '2-digit',
                                 minute: '2-digit',
@@ -444,7 +521,10 @@ export const AppLayout: React.FC = () => {
                             </span>
                           </div>
                           <p className="text-[#536159] text-[11px] leading-relaxed">{n.message}</p>
-                        </div>
+                          <span className="inline-block mt-1 text-[10px] font-semibold text-[#1A5E48]">
+                            Open →
+                          </span>
+                        </button>
                       ))
                     )}
                   </div>
@@ -455,7 +535,7 @@ export const AppLayout: React.FC = () => {
             {/* Active User Badge */}
             <div className="hidden sm:block text-right">
               <p className="text-xs font-semibold text-[#1B2A23] leading-tight">{user?.name}</p>
-              <p className="text-[10px] text-[#647068]">{activeRole}</p>
+              <p className="text-[10px] text-[#647068]">{roleBadgeLabel}</p>
             </div>
             <div
               className="w-9 h-9 rounded-full bg-[#15362B] text-[#FAF7F0] flex items-center justify-center font-bold text-xs tracking-wide flex-shrink-0"

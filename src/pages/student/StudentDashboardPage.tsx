@@ -1,24 +1,41 @@
 import React from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
-import { dbService, getCollegeTodayDate } from '../../services/db';
+import { dbService, getCollegeTodayDate, getDayOfWeekFromDate } from '../../services/db';
 import { ArrowRight, Calendar } from 'lucide-react';
 
 export const StudentDashboardPage: React.FC = () => {
   const { user } = useAuth();
   const navigate = useNavigate();
   const today = getCollegeTodayDate();
-  const dayOfWeek = new Date(today).getDay() || 7;
+  const dayOfWeek = getDayOfWeekFromDate(today);
 
   const studentId = user?.id || 'stud-110824104031';
   const student = dbService
     .getStudents()
     .find(s => s.id === studentId || s.regNo === user?.identifier);
+  const classId = student?.classId || 'cls-3-cse-a';
   const stats = dbService.getStudentAttendanceStats(student?.id || studentId);
+  const todayExceptions = dbService.getTimetableExceptions(today, classId);
   const classTimetable = dbService
-    .getTimetable(student?.classId || 'cls-3-cse-a')
-    .filter(t => t.dayOfWeek === dayOfWeek);
-  const upcomingExams = dbService.getExaminations(student?.classId || 'cls-3-cse-a');
+    .getTimetable(classId)
+    .filter(t => t.dayOfWeek === dayOfWeek)
+    .map(slot => {
+      const ex = todayExceptions.find(e => e.periodNumber === slot.periodNumber);
+      if (!ex) return { ...slot, isSub: false, isCancelled: false };
+      if (ex.changeType === 'CANCELLED_CLASS') {
+        return { ...slot, isSub: false, isCancelled: true, staffName: 'Cancelled' };
+      }
+      return {
+        ...slot,
+        subjectCode: ex.replacementSubjectCode || slot.subjectCode,
+        subjectName: ex.replacementSubjectName || slot.subjectName,
+        staffName: `${ex.replacementStaffName || slot.staffName} (Sub)`,
+        isSub: true,
+        isCancelled: false,
+      };
+    });
+  const upcomingExams = dbService.getExaminations(classId);
 
   const initials =
     (student?.name || user?.name || 'KJ')

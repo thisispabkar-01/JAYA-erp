@@ -1,13 +1,16 @@
 import React from 'react';
 import { useNavigate } from 'react-router-dom';
+import { useAuth } from '../../context/AuthContext';
 import { dbService, getCollegeTodayDate } from '../../services/db';
 
 export const CcDashboardPage: React.FC = () => {
+  const { user } = useAuth();
   const navigate = useNavigate();
   const today = getCollegeTodayDate();
 
-  const classes = dbService.getClasses();
-  const targetClass = classes.find(c => c.id === 'cls-3-cse-a') || classes[0];
+  const classes = dbService.getClasses(user?.departmentCode);
+  const ccClassId = user?.activeCcClassId || user?.ccClassIds?.[0] || 'cls-3-cse-a';
+  const targetClass = classes.find(c => c.id === ccClassId) || classes[0] || dbService.getClasses()[0];
 
   const consolidation = dbService.getDailyConsolidationStatus(targetClass.id, today);
   const students = dbService.getStudents(targetClass.id);
