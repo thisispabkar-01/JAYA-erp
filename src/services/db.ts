@@ -19,7 +19,7 @@ import {
   StudentMappingInput,
 } from '../utils/studentMapper';
 
-const CURRENT_SEED_VERSION = 'v3_multi_dept_hod_principal_2026';
+const CURRENT_SEED_VERSION = 'v4_demo_6staff_principal_2026';
 
 const STORAGE_KEYS = {
   SEED_VERSION: 'erp_seed_version',
@@ -216,12 +216,10 @@ class ERPDatabaseService {
       });
       this.classes = [...mergedInitialClasses, ...customClasses];
 
-      // Merge starter timetables for classes that don't have entries yet
-      const classesWithTimetable = new Set(this.timetable.map(t => t.classId));
-      const missingTimetableEntries = INITIAL_TIMETABLE.filter(t => !classesWithTimetable.has(t.classId));
-      if (missingTimetableEntries.length > 0) {
-        this.timetable = [...this.timetable, ...missingTimetableEntries];
-      }
+      // Merge seeded timetables by slot ID (preserves any custom entries while adding Sat/Sun 6-staff slots)
+      const initialTtIds = new Set(INITIAL_TIMETABLE.map(t => t.id));
+      const customTimetable = this.timetable.filter(t => !initialTtIds.has(t.id));
+      this.timetable = [...INITIAL_TIMETABLE, ...customTimetable];
 
       // Keep authoritative Excel-mapped students and re-map any extra user-added students
       const seedRegSet = new Set(INITIAL_STUDENTS.map(s => s.regNo.toUpperCase()));
@@ -280,91 +278,9 @@ class ERPDatabaseService {
     }
   }
 
-  // Auto initialize mock attendance for today so CC & HOD workflows are testable immediately
+  // Keep daily attendance fresh/unmarked on startup so all 6 subject staff can mark live attendance
   private initializeDefaultDailyAttendanceIfEmpty() {
-    const today = getCollegeTodayDate();
-    const existing = this.attendanceSessions.filter(s => s.date === today && s.classId === 'cls-3-cse-a');
-    if (existing.length === 0) {
-      const classStudents = this.students.filter(s => s.classId === 'cls-3-cse-a');
-      const p1SessionId = `sess-${today}-p1`;
-      const p2SessionId = `sess-${today}-p2`;
-
-      const p1Records: AttendanceRecord[] = classStudents.map((st, idx) => {
-        let status: AttendanceStatus = 'PRESENT';
-        if (idx === 4 || idx === 12 || idx === 20) status = 'ABSENT';
-        if (idx === 7) status = 'ON_DUTY';
-        return {
-          id: `rec-${p1SessionId}-${st.id}`,
-          sessionId: p1SessionId,
-          studentId: st.id,
-          regNo: st.regNo,
-          studentName: st.name,
-          status
-        };
-      });
-
-      const p2Records: AttendanceRecord[] = classStudents.map((st, idx) => {
-        let status: AttendanceStatus = 'PRESENT';
-        if (idx === 4 || idx === 12) status = 'ABSENT';
-        if (idx === 7) status = 'ON_DUTY';
-        return {
-          id: `rec-${p2SessionId}-${st.id}`,
-          sessionId: p2SessionId,
-          studentId: st.id,
-          regNo: st.regNo,
-          studentName: st.name,
-          status
-        };
-      });
-
-      const p1Session: AttendanceSession = {
-        id: p1SessionId,
-        classId: 'cls-3-cse-a',
-        className: 'III CSE A',
-        subjectId: 'sub-ccs375',
-        subjectCode: 'CCS375',
-        subjectName: 'Compiler Design',
-        staffId: 'staff-01',
-        staffName: 'Prof. S. Karthikeyan',
-        date: today,
-        periodNumber: 1,
-        sessionType: 'REGULAR_THEORY',
-        submissionStatus: 'SUBMITTED',
-        submittedAt: `${today}T09:25:00Z`,
-        totalStudents: classStudents.length,
-        presentCount: p1Records.filter(r => r.status === 'PRESENT').length,
-        absentCount: p1Records.filter(r => r.status === 'ABSENT').length,
-        odCount: p1Records.filter(r => r.status === 'ON_DUTY').length,
-        leaveCount: 0
-      };
-
-      const p2Session: AttendanceSession = {
-        id: p2SessionId,
-        classId: 'cls-3-cse-a',
-        className: 'III CSE A',
-        subjectId: 'sub-cb3491',
-        subjectCode: 'CB3491',
-        subjectName: 'Cryptography & Cyber Security',
-        staffId: 'staff-02',
-        staffName: 'Dr. P. Priya',
-        date: today,
-        periodNumber: 2,
-        sessionType: 'REGULAR_THEORY',
-        submissionStatus: 'SUBMITTED',
-        submittedAt: `${today}T10:15:00Z`,
-        totalStudents: classStudents.length,
-        presentCount: p2Records.filter(r => r.status === 'PRESENT').length,
-        absentCount: p2Records.filter(r => r.status === 'ABSENT').length,
-        odCount: p2Records.filter(r => r.status === 'ON_DUTY').length,
-        leaveCount: 0
-      };
-
-      this.attendanceSessions.push(p1Session, p2Session);
-      saveToStorage(STORAGE_KEYS.ATTENDANCE_SESSIONS, this.attendanceSessions);
-
-      this.attendanceRecords.push(...p1Records, ...p2Records);
-      saveToStorage(STORAGE_KEYS.ATTENDANCE_RECORDS, this.attendanceRecords);
-    }
+    // Intentionally left blank so Periods 1-6 start pending for live demo testing
   }
 
   // --- AUDIT LOGGING ---
@@ -425,6 +341,12 @@ class ERPDatabaseService {
   }
 
   // --- NOTIFICATIONS ---
+  private emitNotificationsChanged(): void {
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('erp-notifications-updated'));
+    }
+  }
+
   notify(recipientId: string, title: string, message: string, type: NotificationItem['type'], relatedRecordId?: string): void {
     const item: NotificationItem = {
       id: `notif-${Date.now()}-${Math.random().toString(36).substr(2, 5)}`,
@@ -438,27 +360,34 @@ class ERPDatabaseService {
     };
     this.notifications.unshift(item);
     saveToStorage(STORAGE_KEYS.NOTIFICATIONS, this.notifications);
+    this.emitNotificationsChanged();
   }
 
   getNotifications(userId: string): NotificationItem[] {
-    return this.notifications.filter(n => n.recipientId === userId || n.recipientId === 'ALL');
+    return this.notifications.filter(
+      n => (n.recipientId === userId || n.recipientId === 'ALL') && !n.isRead
+    );
   }
 
   markNotificationRead(id: string): void {
-    const n = this.notifications.find(x => x.id === id);
-    if (n) {
-      n.isRead = true;
+    this.dismissNotification(id);
+  }
+
+  dismissNotification(id: string): void {
+    const before = this.notifications.length;
+    this.notifications = this.notifications.filter(x => x.id !== id);
+    if (this.notifications.length !== before) {
       saveToStorage(STORAGE_KEYS.NOTIFICATIONS, this.notifications);
+      this.emitNotificationsChanged();
     }
   }
 
   markAllNotificationsRead(userId: string): void {
-    this.notifications.forEach(n => {
-      if (n.recipientId === userId || n.recipientId === 'ALL') {
-        n.isRead = true;
-      }
-    });
+    this.notifications = this.notifications.filter(
+      n => n.recipientId !== userId && n.recipientId !== 'ALL'
+    );
     saveToStorage(STORAGE_KEYS.NOTIFICATIONS, this.notifications);
+    this.emitNotificationsChanged();
   }
 
   // --- DEPARTMENTS & ACADEMIC YEARS ---
@@ -1336,8 +1265,10 @@ class ERPDatabaseService {
   }
 
   // --- ATTENDANCE MANAGEMENT (PERIOD-WISE) ---
-  getAttendanceSessions(date: string, classId?: string): AttendanceSession[] {
-    return this.attendanceSessions.filter(s => s.date === date && (!classId || s.classId === classId));
+  getAttendanceSessions(date?: string, classId?: string): AttendanceSession[] {
+    return this.attendanceSessions.filter(
+      s => (!date || s.date === date) && (!classId || s.classId === classId)
+    );
   }
 
   getAttendanceRecordsForSession(sessionId: string): AttendanceRecord[] {
@@ -1550,6 +1481,12 @@ class ERPDatabaseService {
       scheduledPeriods: consolidation.totalScheduled,
       submittedPeriods: consolidation.submittedCount,
       studentAttendanceSummary,
+      hodRemarks: undefined,
+      hodApprovedBy: undefined,
+      hodApprovedAt: undefined,
+      principalRemarks: undefined,
+      approvedAt: undefined,
+      reviewedBy: undefined,
       submittedAt: new Date().toISOString(),
       version: newVersion
     };
@@ -1577,10 +1514,10 @@ class ERPDatabaseService {
     return { success: true, message: 'Report submitted to HOD successfully.', report };
   }
 
-  // HOD Review & Approval Workflow
+  // HOD & Principal Multi-Stage Review Workflow (CC -> HOD -> Principal)
   reviewDailyReport(
     reportId: string,
-    action: 'APPROVE' | 'RETURN',
+    action: 'FORWARD_TO_PRINCIPAL' | 'APPROVE' | 'RETURN',
     remarks: string,
     actor: { id: string; name: string; role: UserRole }
   ): { success: boolean; message: string; report?: ClassDailyReport } {
@@ -1588,32 +1525,106 @@ class ERPDatabaseService {
     if (!report) return { success: false, message: 'Report not found' };
 
     const oldStatus = report.status;
-    report.status = action === 'APPROVE' ? 'APPROVED' : 'RETURNED';
-    report.hodRemarks = remarks;
-    report.reviewedBy = actor.name;
-    if (action === 'APPROVE') {
-      report.approvedAt = new Date().toISOString();
+    const cls = this.getClassById(report.classId);
+
+    if (action === 'FORWARD_TO_PRINCIPAL') {
+      report.status = 'HOD_APPROVED';
+      report.hodRemarks = remarks;
+      report.hodApprovedBy = actor.name;
+      report.hodApprovedAt = new Date().toISOString();
+      report.reviewedBy = actor.name;
+
+      saveToStorage(STORAGE_KEYS.DAILY_REPORTS, this.dailyReports);
+
+      // Notify Principal for final approval
+      this.notify(
+        'principal-01',
+        'Attendance Report Forwarded by HOD',
+        `${actor.name} (HOD - ${cls?.departmentCode || 'Dept'}) verified and forwarded ${report.className} (${report.date}) attendance report for Principal approval.`,
+        'SUBMISSION',
+        report.id
+      );
+
+      // Notify Class Coordinator of progress
+      this.notify(
+        report.ccStaffId,
+        'Attendance Report Moved to Principal',
+        `HOD (${actor.name}) verified your ${report.className} (${report.date}) report and forwarded it to the Principal.`,
+        'APPROVAL',
+        report.id
+      );
+
+      this.logAudit(actor.id, actor.name, actor.role, 'HOD_FORWARD_TO_PRINCIPAL', 'ClassDailyReport', report.id, { status: oldStatus }, report, remarks, cls?.departmentCode);
+      return {
+        success: true,
+        message: 'Attendance report verified by HOD and moved to Principal for final approval.',
+        report
+      };
     }
+
+    if (action === 'APPROVE') {
+      report.status = 'APPROVED';
+      if (actor.role === 'PRINCIPAL') {
+        report.principalRemarks = remarks;
+      } else {
+        report.hodRemarks = remarks;
+      }
+      report.reviewedBy = actor.name;
+      report.approvedAt = new Date().toISOString();
+
+      saveToStorage(STORAGE_KEYS.DAILY_REPORTS, this.dailyReports);
+
+      this.notify(
+        report.ccStaffId,
+        'Daily Attendance Final Approved & Locked',
+        `${actor.role === 'PRINCIPAL' ? 'Principal' : 'HOD'} (${actor.name}) approved and locked the daily attendance report for ${report.className} on ${report.date}.`,
+        'APPROVAL',
+        report.id
+      );
+
+      const hod = this.getDepartmentHod(cls?.departmentCode);
+      if (actor.role === 'PRINCIPAL' && hod) {
+        this.notify(
+          hod.id,
+          'Principal Approved Department Attendance',
+          `Principal (${actor.name}) gave final approval for ${report.className} (${report.date}).`,
+          'APPROVAL',
+          report.id
+        );
+      }
+
+      this.logAudit(actor.id, actor.name, actor.role, `${actor.role}_APPROVE_REPORT`, 'ClassDailyReport', report.id, { status: oldStatus }, report, remarks, cls?.departmentCode);
+      return {
+        success: true,
+        message: 'Attendance report approved and locked.',
+        report
+      };
+    }
+
+    // RETURN for correction (can be triggered by HOD or Principal)
+    report.status = 'RETURNED';
+    if (actor.role === 'PRINCIPAL') {
+      report.principalRemarks = remarks;
+    } else {
+      report.hodRemarks = remarks;
+    }
+    report.reviewedBy = actor.name;
 
     saveToStorage(STORAGE_KEYS.DAILY_REPORTS, this.dailyReports);
 
-    // Notify Class Coordinator
     this.notify(
       report.ccStaffId,
-      action === 'APPROVE' ? 'Daily Attendance Report Approved' : 'Attendance Report Returned for Correction',
-      action === 'APPROVE'
-        ? `HOD approved the daily attendance report for ${report.className} on ${report.date}.`
-        : `HOD returned the attendance report for ${report.className} on ${report.date} with remarks: "${remarks}". Please rectify and resubmit.`,
+      'Attendance Report Returned for Correction',
+      `${actor.role === 'PRINCIPAL' ? 'Principal' : 'HOD'} returned the attendance report for ${report.className} on ${report.date} with remarks: "${remarks}". Please rectify and resubmit.`,
       'APPROVAL',
       report.id
     );
 
-    const cls = this.getClassById(report.classId);
-    this.logAudit(actor.id, actor.name, actor.role, `HOD_${action}_REPORT`, 'ClassDailyReport', report.id, { status: oldStatus }, report, remarks, cls?.departmentCode);
-    return { 
-      success: true, 
-      message: action === 'APPROVE' ? 'Attendance report approved and locked.' : 'Report returned to CC for correction.',
-      report 
+    this.logAudit(actor.id, actor.name, actor.role, `${actor.role}_RETURN_REPORT`, 'ClassDailyReport', report.id, { status: oldStatus }, report, remarks, cls?.departmentCode);
+    return {
+      success: true,
+      message: 'Report returned to CC for correction.',
+      report
     };
   }
 

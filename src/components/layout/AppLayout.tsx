@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Outlet, NavLink, useNavigate, useLocation } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { dbService, getCollegeTodayDate } from '../../services/db';
@@ -23,16 +23,35 @@ import {
   X,
   Download,
   Building2,
+  ChevronDown,
+  ChevronRight,
 } from 'lucide-react';
+
+interface NavItem {
+  label: string;
+  path: string;
+  icon: React.ComponentType<{ className?: string }>;
+  highlight?: boolean;
+}
 
 interface NavGroup {
   section: string;
-  items: {
-    label: string;
-    path: string;
-    icon: React.ComponentType<{ className?: string }>;
-    highlight?: boolean;
-  }[];
+  collapsible?: boolean;
+  items: NavItem[];
+}
+
+function getCleanInitials(fullName?: string): string {
+  if (!fullName) return 'JE';
+  const salutations = new Set(['DR', 'PROF', 'MR', 'MRS', 'MS', 'SMT', 'SRI']);
+  const tokens = fullName
+    .replace(/\./g, ' ')
+    .split(/\s+/)
+    .map(t => t.trim())
+    .filter(t => t.length > 0 && !salutations.has(t.toUpperCase()));
+
+  if (tokens.length === 0) return 'JE';
+  if (tokens.length === 1) return tokens[0].slice(0, 2).toUpperCase();
+  return (tokens[0][0] + tokens[tokens.length - 1][0]).toUpperCase();
 }
 
 export const AppLayout: React.FC = () => {
@@ -43,10 +62,38 @@ export const AppLayout: React.FC = () => {
   const [showNotifMenu, setShowNotifMenu] = useState(false);
   const [, setNotifTick] = useState(0);
 
-  const notifications = user ? dbService.getNotifications(user.id) : [];
-  const unreadCount = notifications.filter(n => !n.isRead).length;
+  const setupRoutes = [
+    '/hod/staff',
+    '/hod/classes',
+    '/hod/class-staff',
+    '/hod/cc-allocation',
+    '/hod/subjects',
+    '/hod/examinations',
+    '/hod/practicals',
+    '/hod/calendar',
+    '/hod/reports',
+    '/hod/audit-logs',
+    '/hod/settings',
+  ];
+  const isOnSetupRoute = setupRoutes.some(r => location.pathname.startsWith(r));
+  const [setupOpen, setSetupOpen] = useState(isOnSetupRoute);
 
-  const getNotificationTarget = (n: (typeof notifications)[number]): { path: string; portal?: 'STAFF' | 'CC' } => {
+  useEffect(() => {
+    if (isOnSetupRoute) setSetupOpen(true);
+  }, [isOnSetupRoute]);
+
+  useEffect(() => {
+    const onUpdate = () => setNotifTick(t => t + 1);
+    window.addEventListener('erp-notifications-updated', onUpdate);
+    return () => window.removeEventListener('erp-notifications-updated', onUpdate);
+  }, []);
+
+  const notifications = user ? dbService.getNotifications(user.id) : [];
+  const unreadCount = notifications.length;
+
+  const getNotificationTarget = (
+    n: (typeof notifications)[number]
+  ): { path: string; portal?: 'STAFF' | 'CC' } => {
     const titleLower = n.title.toLowerCase();
     const recId = n.relatedRecordId || '';
 
@@ -70,7 +117,7 @@ export const AppLayout: React.FC = () => {
         if (isStudentLeave && user.isCC) {
           return { path: '/cc/submissions', portal: 'CC' };
         }
-        return { path: '/staff/leaves', portal: 'STAFF' };
+        return { path: '/staff/history?tab=leaves', portal: 'STAFF' };
       }
       if (n.type === 'SUBMISSION') {
         return user.isCC
@@ -84,13 +131,12 @@ export const AppLayout: React.FC = () => {
       }
       if (n.type === 'SYSTEM' && (titleLower.includes('coordinator') || titleLower.includes('cc'))) {
         return user.isCC
-          ? { path: '/cc/dashboard', portal: 'CC' }
-          : { path: '/staff/classes', portal: 'STAFF' };
+          ? { path: '/cc/consolidation', portal: 'CC' }
+          : { path: '/staff/dashboard', portal: 'STAFF' };
       }
       return { path: '/staff/dashboard', portal: 'STAFF' };
     }
 
-    // STUDENT
     if (n.type === 'TIMETABLE') return { path: '/student/timetable' };
     if (n.type === 'LEAVE' || n.type === 'APPROVAL') return { path: '/student/leaves' };
     if (n.type === 'EXAM') return { path: '/student/examinations' };
@@ -99,7 +145,7 @@ export const AppLayout: React.FC = () => {
   };
 
   const handleNotificationClick = (n: (typeof notifications)[number]) => {
-    dbService.markNotificationRead(n.id);
+    dbService.dismissNotification(n.id);
     setNotifTick(t => t + 1);
     setShowNotifMenu(false);
 
@@ -110,110 +156,82 @@ export const AppLayout: React.FC = () => {
     navigate(target.path);
   };
 
+  const handleDismissNotification = (e: React.MouseEvent, id: string) => {
+    e.stopPropagation();
+    dbService.dismissNotification(id);
+    setNotifTick(t => t + 1);
+  };
+
   const handleMarkAllRead = () => {
     if (user) {
       dbService.markAllNotificationsRead(user.id);
       setNotifTick(t => t + 1);
+      setShowNotifMenu(false);
     }
   };
 
+  // Simplified UCD Navigation Architecture
   const hodGroups: NavGroup[] = [
     {
-      section: 'Overview',
+      section: 'Daily Operations',
       items: [
-        { label: 'Dashboard', path: '/hod/dashboard', icon: LayoutDashboard },
-        { label: 'Live attendance', path: '/hod/attendance', icon: CheckSquare },
-        { label: 'Attendance logs', path: '/hod/submissions', icon: Award, highlight: true },
+        { label: 'Overview', path: '/hod/dashboard', icon: LayoutDashboard },
+        { label: 'CC Approvals', path: '/hod/submissions', icon: Award, highlight: true },
+        { label: 'Leave Requests', path: '/hod/leaves', icon: Calendar },
+        { label: 'Live Attendance', path: '/hod/attendance', icon: CheckSquare },
+        { label: 'Timetable & Cover', path: '/hod/timetable', icon: Clock },
+        { label: 'Students & Roster', path: '/hod/students', icon: Users },
       ],
     },
     {
-      section: 'People and Places',
+      section: 'Academic Setup',
+      collapsible: true,
       items: [
-        { label: 'Students & roster', path: '/hod/students', icon: Users },
-        { label: user?.role === 'PRINCIPAL' ? 'Faculty & HOD directory' : 'Faculty directory', path: '/hod/staff', icon: UserCheck },
-        { label: user?.role === 'PRINCIPAL' ? 'Departments & classes' : 'Classes & sections', path: '/hod/classes', icon: Building2 },
-      ],
-    },
-    {
-      section: 'Academics',
-      items: [
-        { label: 'Timetable & cover', path: '/hod/timetable', icon: Clock },
-        { label: 'Subject catalog', path: '/hod/subjects', icon: BookOpen },
-        { label: 'Holidays & calendar', path: '/hod/calendar', icon: Calendar },
+        { label: user?.role === 'PRINCIPAL' ? 'Faculty & HOD' : 'Faculty Directory', path: '/hod/staff', icon: UserCheck },
+        { label: user?.role === 'PRINCIPAL' ? 'Departments & Classes' : 'Classes & Sections', path: '/hod/classes', icon: Building2 },
+        { label: 'Class Staff Mapping', path: '/hod/class-staff', icon: School },
+        { label: 'Temp CC Delegation', path: '/hod/cc-allocation', icon: UserCheck },
+        { label: 'Subject Catalog', path: '/hod/subjects', icon: BookOpen },
         { label: 'Examinations', path: '/hod/examinations', icon: GraduationCap },
-        { label: 'Practicals & labs', path: '/hod/practicals', icon: Layers },
-      ],
-    },
-    {
-      section: 'Operations',
-      items: [
-        { label: 'Class staff mapping', path: '/hod/class-staff', icon: School },
-        { label: 'Staff leaves', path: '/hod/leaves', icon: Calendar },
-        { label: 'Temp CC delegation', path: '/hod/cc-allocation', icon: UserCheck },
-        { label: 'Reports & exports', path: '/hod/reports', icon: FileText },
-      ],
-    },
-    {
-      section: 'System',
-      items: [
-        { label: 'Audit log & security', path: '/hod/audit-logs', icon: ShieldCheck },
-        { label: 'System settings', path: '/hod/settings', icon: Settings },
+        { label: 'Practicals & Labs', path: '/hod/practicals', icon: Layers },
+        { label: 'Holidays & Calendar', path: '/hod/calendar', icon: Calendar },
+        { label: 'Reports & Exports', path: '/hod/reports', icon: FileText },
+        { label: 'Audit Logs', path: '/hod/audit-logs', icon: ShieldCheck },
+        { label: 'Settings', path: '/hod/settings', icon: Settings },
       ],
     },
   ];
 
   const staffGroups: NavGroup[] = [
     {
-      section: 'Overview',
+      section: 'Faculty Workspace',
       items: [
-        { label: 'Staff dashboard', path: '/staff/dashboard', icon: LayoutDashboard },
-        { label: 'Take roll call', path: '/staff/attendance', icon: CheckSquare, highlight: true },
-      ],
-    },
-    {
-      section: 'Classes & History',
-      items: [
-        { label: 'My timetable', path: '/staff/timetable', icon: Clock },
-        { label: 'Assigned classes', path: '/staff/classes', icon: School },
-        { label: 'Attendance history', path: '/staff/history', icon: FileText },
-        { label: 'Apply leave', path: '/staff/leaves', icon: Calendar },
+        { label: 'Today', path: '/staff/dashboard', icon: LayoutDashboard },
+        { label: 'Roll Call', path: '/staff/attendance', icon: CheckSquare, highlight: true },
+        { label: 'History & Leave', path: '/staff/history', icon: FileText },
       ],
     },
   ];
 
   const ccGroups: NavGroup[] = [
     {
-      section: 'Overview',
+      section: 'Class Coordinator',
       items: [
-        { label: 'Class overview', path: '/cc/dashboard', icon: LayoutDashboard },
-        { label: 'Consolidation desk', path: '/cc/consolidation', icon: Award, highlight: true },
-      ],
-    },
-    {
-      section: 'Records & HOD',
-      items: [
-        { label: 'Period register (P1–P6)', path: '/cc/class-attendance', icon: CheckSquare },
-        { label: 'Submit to HOD', path: '/cc/submissions', icon: ShieldCheck },
-        { label: 'Reports & exports', path: '/cc/reports', icon: FileText },
+        { label: 'Daily Class Desk', path: '/cc/consolidation', icon: Award, highlight: true },
+        { label: 'Leaves & Exports', path: '/cc/submissions', icon: ShieldCheck },
       ],
     },
   ];
 
   const studentGroups: NavGroup[] = [
     {
-      section: 'Overview',
+      section: 'Student Portal',
       items: [
-        { label: 'Student portal', path: '/student/dashboard', icon: LayoutDashboard },
-        { label: 'My attendance', path: '/student/attendance', icon: CheckSquare, highlight: true },
-      ],
-    },
-    {
-      section: 'Academics',
-      items: [
-        { label: 'Class timetable', path: '/student/timetable', icon: Clock },
-        { label: 'Exam schedules', path: '/student/examinations', icon: GraduationCap },
-        { label: 'Practical labs', path: '/student/practicals', icon: Layers },
-        { label: 'Apply leave / OD', path: '/student/leaves', icon: Calendar },
+        { label: 'Overview', path: '/student/dashboard', icon: LayoutDashboard },
+        { label: 'My Attendance', path: '/student/attendance', icon: CheckSquare, highlight: true },
+        { label: 'Timetable', path: '/student/timetable', icon: Clock },
+        { label: 'Exams & Labs', path: '/student/examinations', icon: GraduationCap },
+        { label: 'Apply Leave / OD', path: '/student/leaves', icon: Calendar },
       ],
     },
   ];
@@ -239,18 +257,10 @@ export const AppLayout: React.FC = () => {
       ? `Faculty · ${user?.departmentCode || ''}`
       : `Student · ${user?.departmentCode || ''}`;
 
-  const initials =
-    user?.name
-      ?.split(' ')
-      .filter(Boolean)
-      .slice(0, 2)
-      .map(w => w[0])
-      .join('')
-      .toUpperCase() || 'JE';
+  const initials = getCleanInitials(user?.name);
 
   const renderSidebarContent = (isMobile = false) => (
     <>
-      {/* Official Jaya Engineering College Crest & Title */}
       <div className="px-4 pt-5 pb-4 flex items-center justify-between gap-2">
         <div className="flex items-center gap-3 overflow-hidden">
           <img
@@ -303,7 +313,7 @@ export const AppLayout: React.FC = () => {
             <button
               onClick={() => {
                 switchActivePortal('CC');
-                navigate('/cc/dashboard');
+                navigate('/cc/consolidation');
                 if (isMobile) setMobileMenuOpen(false);
               }}
               className={`py-1.5 px-2 rounded-md font-semibold transition ${
@@ -320,44 +330,71 @@ export const AppLayout: React.FC = () => {
 
       {/* Navigation Groups */}
       <div className="flex-1 overflow-y-auto px-3 py-2 space-y-5">
-        {currentGroups.map(group => (
-          <div key={group.section} className="space-y-1">
-            <div className="px-3 text-[10px] font-bold text-[#7A968A] uppercase tracking-[0.12em]">
-              {group.section}
-            </div>
-            {group.items.map(item => {
-              const Icon = item.icon;
-              const isActive = location.pathname.startsWith(item.path);
-              return (
-                <NavLink
-                  key={item.path}
-                  to={item.path}
-                  onClick={() => {
-                    if (isMobile) setMobileMenuOpen(false);
-                  }}
-                  className={`flex items-center gap-3 px-3 py-2 rounded-xl text-[13px] font-medium transition-all relative ${
-                    isActive
-                      ? 'bg-[#244A3D] text-[#E5A93C] font-semibold'
-                      : 'text-[#C8D6CE] hover:bg-[#1D4235] hover:text-white'
-                  }`}
+        {currentGroups.map(group => {
+          const isCollapsed = group.collapsible && !setupOpen;
+          return (
+            <div key={group.section} className="space-y-1">
+              {group.collapsible ? (
+                <button
+                  type="button"
+                  onClick={() => setSetupOpen(o => !o)}
+                  className="w-full px-3 py-1.5 flex items-center justify-between text-[10px] font-bold text-[#8FA99E] hover:text-[#FAF7F0] uppercase tracking-[0.12em] rounded-lg hover:bg-[#1D4235] transition"
                 >
-                  {isActive && (
-                    <span className="absolute left-0 top-2 bottom-2 w-1 rounded-r-full bg-[#E5A93C]" />
+                  <span>{group.section}</span>
+                  {setupOpen ? (
+                    <ChevronDown className="w-3.5 h-3.5" />
+                  ) : (
+                    <ChevronRight className="w-3.5 h-3.5" />
                   )}
-                  <Icon
-                    className={`w-4 h-4 flex-shrink-0 ${
-                      isActive ? 'text-[#E5A93C]' : 'text-[#8DA79B]'
-                    }`}
-                  />
-                  <span className="truncate">{item.label}</span>
-                  {item.highlight && !isActive && (
-                    <span className="ml-auto w-1.5 h-1.5 rounded-full bg-[#E5A93C]" />
-                  )}
-                </NavLink>
-              );
-            })}
-          </div>
-        ))}
+                </button>
+              ) : (
+                <div className="px-3 text-[10px] font-bold text-[#7A968A] uppercase tracking-[0.12em]">
+                  {group.section}
+                </div>
+              )}
+
+              {!isCollapsed &&
+                group.items.map(item => {
+                  const Icon = item.icon;
+                  const isActive =
+                    location.pathname === item.path ||
+                    (item.path === '/cc/consolidation' &&
+                      (location.pathname === '/cc/dashboard' ||
+                        location.pathname === '/cc/class-attendance')) ||
+                    (item.path === '/cc/submissions' && location.pathname === '/cc/reports') ||
+                    (item.path === '/staff/history' && location.pathname === '/staff/leaves');
+
+                  return (
+                    <NavLink
+                      key={item.path}
+                      to={item.path}
+                      onClick={() => {
+                        if (isMobile) setMobileMenuOpen(false);
+                      }}
+                      className={`flex items-center gap-3 px-3 py-2 rounded-xl text-[13px] font-medium transition-all relative ${
+                        isActive
+                          ? 'bg-[#244A3D] text-[#E5A93C] font-semibold'
+                          : 'text-[#C8D6CE] hover:bg-[#1D4235] hover:text-white'
+                      }`}
+                    >
+                      {isActive && (
+                        <span className="absolute left-0 top-2 bottom-2 w-1 rounded-r-full bg-[#E5A93C]" />
+                      )}
+                      <Icon
+                        className={`w-4 h-4 flex-shrink-0 ${
+                          isActive ? 'text-[#E5A93C]' : 'text-[#8DA79B]'
+                        }`}
+                      />
+                      <span className="truncate">{item.label}</span>
+                      {item.highlight && !isActive && (
+                        <span className="ml-auto w-1.5 h-1.5 rounded-full bg-[#E5A93C]" />
+                      )}
+                    </NavLink>
+                  );
+                })}
+            </div>
+          );
+        })}
       </div>
 
       {/* Install App */}
@@ -413,23 +450,23 @@ export const AppLayout: React.FC = () => {
 
   return (
     <div className="flex h-screen bg-[#FAF7F0] overflow-hidden w-full max-w-full">
-      {/* DESKTOP SIDEBAR */}
-      <aside className="hidden md:flex md:w-64 bg-[#15362B] text-white flex-col flex-shrink-0 z-20 border-r border-[#22473A]">
+      {/* DESKTOP SIDEBAR (lg+ only so tablets get full content width) */}
+      <aside className="hidden lg:flex lg:w-64 bg-[#15362B] text-white flex-col flex-shrink-0 z-20 border-r border-[#22473A]">
         {renderSidebarContent(false)}
       </aside>
 
-      {/* MOBILE DRAWER BACKDROP */}
+      {/* MOBILE & TABLET DRAWER BACKDROP */}
       {mobileMenuOpen && (
         <div
-          className="fixed inset-0 bg-black/50 z-40 backdrop-blur-xs md:hidden"
+          className="fixed inset-0 bg-black/50 z-40 backdrop-blur-xs lg:hidden"
           onClick={() => setMobileMenuOpen(false)}
           aria-hidden="true"
         />
       )}
 
-      {/* MOBILE DRAWER */}
+      {/* MOBILE & TABLET DRAWER */}
       <aside
-        className={`fixed inset-y-0 left-0 z-50 w-72 max-w-[85vw] bg-[#15362B] text-white flex flex-col shadow-2xl border-r border-[#22473A] transition-transform duration-300 ease-in-out md:hidden ${
+        className={`fixed inset-y-0 left-0 z-50 w-72 max-w-[85vw] bg-[#15362B] text-white flex flex-col shadow-2xl border-r border-[#22473A] transition-transform duration-300 ease-in-out lg:hidden ${
           mobileMenuOpen ? 'translate-x-0' : '-translate-x-full'
         }`}
       >
@@ -438,44 +475,45 @@ export const AppLayout: React.FC = () => {
 
       {/* MAIN CONTENT AREA */}
       <div className="flex-1 flex flex-col overflow-hidden min-w-0 w-full bg-[#FAF7F0]">
-        {/* MINIMALIST CREAM TOPBAR */}
-        <header className="h-14 sm:h-16 bg-[#FAF7F0] border-b border-[#E5DFD0] px-4 sm:px-8 flex items-center justify-between z-10 flex-shrink-0">
-          <div className="flex items-center gap-3 overflow-hidden">
+        {/* CLEAN CREAM TOPBAR */}
+        <header className="h-14 sm:h-16 bg-[#FAF7F0] border-b border-[#E5DFD0] px-4 sm:px-6 flex items-center justify-between gap-3 z-10 flex-shrink-0">
+          <div className="flex items-center gap-3 min-w-0">
             <button
               type="button"
               onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
-              className="p-2 -ml-1 text-[#1B2A23] hover:bg-[#EFE9DC] rounded-lg md:hidden transition flex-shrink-0"
+              className="p-2 -ml-1 text-[#1B2A23] hover:bg-[#EFE9DC] rounded-lg lg:hidden transition flex-shrink-0"
               aria-label="Toggle navigation menu"
             >
               <Menu className="w-5 h-5" />
             </button>
 
-            <div className="overflow-hidden">
-              <div className="hidden sm:flex text-[11px] font-medium text-[#647068] items-center gap-2">
-                <span>Asia/Kolkata (IST)</span>
-                <span>•</span>
-                <span className="font-semibold text-[#1A5E48]">{getCollegeTodayDate()}</span>
-              </div>
+            <div className="min-w-0">
               <p className="text-xs font-semibold text-[#1B2A23] truncate">
-                <span className="sm:hidden font-bold text-[#15362B]">Jaya Engineering College</span>
-                <span className="hidden sm:inline">
-                  Jaya Engineering College · Academic Year 2026–2027
+                Jaya Engineering College
+                <span className="hidden sm:inline text-[#647068] font-normal">
+                  {' '}
+                  · {getCollegeTodayDate()} (IST)
                 </span>
               </p>
             </div>
           </div>
 
-          <div className="flex items-center gap-2 sm:gap-3 flex-shrink-0">
-            {/* Notification Bell */}
+          <div className="flex items-center gap-2.5 flex-shrink-0">
+            {/* Single Notification Bell */}
             <div className="relative">
               <button
                 onClick={() => setShowNotifMenu(!showNotifMenu)}
-                className="p-2 text-[#536159] hover:text-[#15362B] hover:bg-[#EFE9DC] rounded-full transition relative"
-                title="Notifications"
+                className={`p-2 rounded-full transition relative ${
+                  unreadCount > 0
+                    ? 'bg-[#FAF0D4] text-[#945F00] hover:bg-[#F4E3B2]'
+                    : 'text-[#536159] hover:text-[#15362B] hover:bg-[#EFE9DC]'
+                }`}
+                title={unreadCount > 0 ? `${unreadCount} notification(s)` : 'Notifications'}
+                aria-label="Notifications"
               >
                 <Bell className="w-4 h-4" />
                 {unreadCount > 0 && (
-                  <span className="absolute top-0.5 right-0.5 w-4 h-4 bg-[#9E2A2B] text-white rounded-full text-[9px] font-bold flex items-center justify-center">
+                  <span className="absolute -top-0.5 -right-0.5 w-4 h-4 bg-[#9E2A2B] text-white rounded-full text-[9px] font-bold flex items-center justify-center">
                     {unreadCount}
                   </span>
                 )}
@@ -485,46 +523,59 @@ export const AppLayout: React.FC = () => {
                 <div className="absolute right-0 mt-2 w-72 sm:w-80 max-w-[calc(100vw-24px)] bg-white rounded-2xl shadow-xl border border-[#E5DFD0] z-50 overflow-hidden">
                   <div className="p-3 bg-[#FAF7F0] border-b border-[#E5DFD0] flex items-center justify-between">
                     <span className="text-xs font-bold text-[#1B2A23]">
-                      Notifications ({unreadCount} new)
+                      Notifications ({unreadCount})
                     </span>
                     {unreadCount > 0 && (
                       <button
                         onClick={handleMarkAllRead}
                         className="text-[11px] text-[#1A5E48] hover:underline font-semibold"
                       >
-                        Mark all read
+                        Dismiss all
                       </button>
                     )}
                   </div>
                   <div className="max-h-72 overflow-y-auto divide-y divide-[#F0EBE0]">
                     {notifications.length === 0 ? (
-                      <div className="p-4 text-center text-xs text-[#647068]">
-                        No notifications yet.
+                      <div className="p-5 text-center text-xs text-[#647068]">
+                        All caught up — no unopened notifications.
                       </div>
                     ) : (
                       notifications.slice(0, 10).map(n => (
-                        <button
+                        <div
                           key={n.id}
-                          type="button"
+                          role="button"
+                          tabIndex={0}
                           onClick={() => handleNotificationClick(n)}
-                          className={`w-full text-left p-3 text-xs hover:bg-[#FAF7F0] cursor-pointer transition block ${
-                            !n.isRead ? 'bg-[#E6F2EC]/50' : ''
-                          }`}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter' || e.key === ' ') handleNotificationClick(n);
+                          }}
+                          className="w-full text-left p-3 text-xs bg-[#E6F2EC]/45 border-l-4 border-[#1A5E48] hover:bg-[#DCF0E6]/70 cursor-pointer transition"
                         >
-                          <div className="flex items-center justify-between mb-1 gap-2">
-                            <span className="font-semibold text-[#1B2A23]">{n.title}</span>
-                            <span className="text-[10px] text-[#7A847D] flex-shrink-0">
-                              {new Date(n.createdAt).toLocaleTimeString([], {
-                                hour: '2-digit',
-                                minute: '2-digit',
-                              })}
-                            </span>
+                          <div className="flex items-start justify-between mb-1 gap-2">
+                            <div className="flex items-center gap-1.5 min-w-0">
+                              <span className="w-2 h-2 rounded-full bg-[#9E2A2B] flex-shrink-0" />
+                              <span className="font-semibold text-[#1B2A23] truncate">{n.title}</span>
+                            </div>
+                            <div className="flex items-center gap-1.5 flex-shrink-0">
+                              <span className="text-[10px] text-[#7A847D]">
+                                {new Date(n.createdAt).toLocaleTimeString([], {
+                                  hour: '2-digit',
+                                  minute: '2-digit',
+                                })}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={(e) => handleDismissNotification(e, n.id)}
+                                className="p-0.5 rounded text-[#7A847D] hover:text-[#9E2A2B] hover:bg-white/70"
+                                title="Dismiss notification"
+                                aria-label="Dismiss notification"
+                              >
+                                <X className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
                           </div>
                           <p className="text-[#536159] text-[11px] leading-relaxed">{n.message}</p>
-                          <span className="inline-block mt-1 text-[10px] font-semibold text-[#1A5E48]">
-                            Open →
-                          </span>
-                        </button>
+                        </div>
                       ))
                     )}
                   </div>

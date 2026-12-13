@@ -428,6 +428,17 @@ const CSE_STAFF: Staff[] = [
     designation: 'Assistant Professor & Lab In-charge',
     phone: '9840556677',
     isHOD: false
+  },
+  {
+    id: 'staff-06',
+    staffId: 'STAFF006',
+    name: 'Prof. R. Karthik',
+    email: 'cse_fac6@college.edu',
+    departmentId: 'dept-cse',
+    departmentCode: 'CSE',
+    designation: 'Assistant Professor (CSE)',
+    phone: '9840667788',
+    isHOD: false
   }
 ];
 
@@ -578,8 +589,24 @@ const CSE_III_A_TIMETABLE: TimetableEntry[] = [
   { id: 'tt-fri-2', classId: 'cls-3-cse-a', dayOfWeek: 5, periodNumber: 2, subjectId: 'sub-cs3591', subjectCode: 'CS3591', subjectName: 'Computer Networks', staffId: 'staff-04', staffName: 'Prof. A. Divya', roomNumber: 'LH-301', startTime: '09:20', endTime: '10:10' },
   { id: 'tt-fri-3', classId: 'cls-3-cse-a', dayOfWeek: 5, periodNumber: 3, subjectId: 'sub-ccs375', subjectCode: 'CCS375', subjectName: 'Compiler Design', staffId: 'staff-01', staffName: 'Prof. S. Karthikeyan', roomNumber: 'LH-301', startTime: '10:30', endTime: '11:20' },
   { id: 'tt-fri-4', classId: 'cls-3-cse-a', dayOfWeek: 5, periodNumber: 4, subjectId: 'sub-cb3491', subjectCode: 'CB3491', subjectName: 'Cryptography & Cyber Security', staffId: 'staff-02', staffName: 'Dr. P. Priya', roomNumber: 'LH-301', startTime: '11:20', endTime: '12:10' },
-  { id: 'tt-fri-5', classId: 'cls-3-cse-a', dayOfWeek: 5, periodNumber: 5, subjectId: 'sub-cs3492', subjectCode: 'CS3492', subjectName: 'Database Management Systems', staffId: 'staff-02', staffName: 'Dr. P. Priya', roomNumber: 'LH-301', startTime: '01:00', endTime: '01:50' },
-  { id: 'tt-fri-6', classId: 'cls-3-cse-a', dayOfWeek: 5, periodNumber: 6, subjectId: 'sub-cs3492', subjectCode: 'CS3492', subjectName: 'Library & Seminar', staffId: 'staff-01', staffName: 'Prof. S. Karthikeyan', roomNumber: 'LH-301', startTime: '01:50', endTime: '02:40' }
+  { id: 'tt-fri-5', classId: 'cls-3-cse-a', dayOfWeek: 5, periodNumber: 5, subjectId: 'sub-cs3492', subjectCode: 'CS3492', subjectName: 'Database Management Systems', staffId: 'staff-06', staffName: 'Prof. R. Karthik', roomNumber: 'LH-301', startTime: '01:00', endTime: '01:50' },
+  { id: 'tt-fri-6', classId: 'cls-3-cse-a', dayOfWeek: 5, periodNumber: 6, subjectId: 'sub-ccs345', subjectCode: 'CCS345', subjectName: 'AI & Ethics Lab', staffId: 'staff-05', staffName: 'Prof. V. Anitha', roomNumber: 'Lab-1', startTime: '01:50', endTime: '02:40' },
+
+  // Saturday (Day 6) - Full 6-staff predefined roster
+  { id: 'tt-sat-1', classId: 'cls-3-cse-a', dayOfWeek: 6, periodNumber: 1, subjectId: 'sub-ccs375', subjectCode: 'CCS375', subjectName: 'Compiler Design', staffId: 'staff-01', staffName: 'Prof. S. Karthikeyan', roomNumber: 'LH-301', startTime: '08:30', endTime: '09:20' },
+  { id: 'tt-sat-2', classId: 'cls-3-cse-a', dayOfWeek: 6, periodNumber: 2, subjectId: 'sub-cb3491', subjectCode: 'CB3491', subjectName: 'Cryptography & Cyber Security', staffId: 'staff-02', staffName: 'Dr. P. Priya', roomNumber: 'LH-301', startTime: '09:20', endTime: '10:10' },
+  { id: 'tt-sat-3', classId: 'cls-3-cse-a', dayOfWeek: 6, periodNumber: 3, subjectId: 'sub-cs3591', subjectCode: 'CS3591', subjectName: 'Computer Networks', staffId: 'staff-04', staffName: 'Prof. A. Divya', roomNumber: 'LH-301', startTime: '10:30', endTime: '11:20' },
+  { id: 'tt-sat-4', classId: 'cls-3-cse-a', dayOfWeek: 6, periodNumber: 4, subjectId: 'sub-cs3551', subjectCode: 'CS3551', subjectName: 'Distributed Computing', staffId: 'staff-03', staffName: 'Prof. M. Suresh', roomNumber: 'LH-301', startTime: '11:20', endTime: '12:10' },
+  { id: 'tt-sat-5', classId: 'cls-3-cse-a', dayOfWeek: 6, periodNumber: 5, subjectId: 'sub-cs3492', subjectCode: 'CS3492', subjectName: 'Database Management Systems', staffId: 'staff-06', staffName: 'Prof. R. Karthik', roomNumber: 'LH-301', startTime: '01:00', endTime: '01:50' },
+  { id: 'tt-sat-6', classId: 'cls-3-cse-a', dayOfWeek: 6, periodNumber: 6, subjectId: 'sub-ccs345', subjectCode: 'CCS345', subjectName: 'AI & Ethics Lab', staffId: 'staff-05', staffName: 'Prof. V. Anitha', roomNumber: 'Lab-1', startTime: '01:50', endTime: '02:40' },
+
+  // Sunday (Day 7) - Demo day full 6-staff predefined roster
+  { id: 'tt-sun-1', classId: 'cls-3-cse-a', dayOfWeek: 7, periodNumber: 1, subjectId: 'sub-ccs375', subjectCode: 'CCS375', subjectName: 'Compiler Design', staffId: 'staff-01', staffName: 'Prof. S. Karthikeyan', roomNumber: 'LH-301', startTime: '08:30', endTime: '09:20' },
+  { id: 'tt-sun-2', classId: 'cls-3-cse-a', dayOfWeek: 7, periodNumber: 2, subjectId: 'sub-cb3491', subjectCode: 'CB3491', subjectName: 'Cryptography & Cyber Security', staffId: 'staff-02', staffName: 'Dr. P. Priya', roomNumber: 'LH-301', startTime: '09:20', endTime: '10:10' },
+  { id: 'tt-sun-3', classId: 'cls-3-cse-a', dayOfWeek: 7, periodNumber: 3, subjectId: 'sub-cs3591', subjectCode: 'CS3591', subjectName: 'Computer Networks', staffId: 'staff-04', staffName: 'Prof. A. Divya', roomNumber: 'LH-301', startTime: '10:30', endTime: '11:20' },
+  { id: 'tt-sun-4', classId: 'cls-3-cse-a', dayOfWeek: 7, periodNumber: 4, subjectId: 'sub-cs3551', subjectCode: 'CS3551', subjectName: 'Distributed Computing', staffId: 'staff-03', staffName: 'Prof. M. Suresh', roomNumber: 'LH-301', startTime: '11:20', endTime: '12:10' },
+  { id: 'tt-sun-5', classId: 'cls-3-cse-a', dayOfWeek: 7, periodNumber: 5, subjectId: 'sub-cs3492', subjectCode: 'CS3492', subjectName: 'Database Management Systems', staffId: 'staff-06', staffName: 'Prof. R. Karthik', roomNumber: 'LH-301', startTime: '01:00', endTime: '01:50' },
+  { id: 'tt-sun-6', classId: 'cls-3-cse-a', dayOfWeek: 7, periodNumber: 6, subjectId: 'sub-ccs345', subjectCode: 'CCS345', subjectName: 'AI & Ethics Lab', staffId: 'staff-05', staffName: 'Prof. V. Anitha', roomNumber: 'Lab-1', startTime: '01:50', endTime: '02:40' }
 ];
 
 // Generate conflict-free starter timetables for each department's primary class(es)

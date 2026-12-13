@@ -31,13 +31,30 @@ export const SubmissionsReviewPage: React.FC = () => {
   );
 
   const [selectedDate, setSelectedDate] = useState<string>(getCollegeTodayDate());
-  const [selectedClassId, setSelectedClassId] = useState<string>(() => classes[0]?.id || 'cls-3-cse-a');
+  const allScopedReports = useMemo(() => {
+    const classIds = new Set(classes.map(c => c.id));
+    return dbService.getAllDailyReports().filter(r => classIds.has(r.classId));
+  }, [classes, refreshTick]);
+
+  const priorityQueue = useMemo(() => {
+    return allScopedReports.filter(r =>
+      isPrincipal ? r.status === 'HOD_APPROVED' || r.status === 'SUBMITTED' : r.status === 'SUBMITTED'
+    );
+  }, [allScopedReports, isPrincipal]);
+
+  const [selectedClassId, setSelectedClassId] = useState<string>(() => {
+    const firstPending = priorityQueue[0]?.classId;
+    if (firstPending && classes.some(c => c.id === firstPending)) return firstPending;
+    const cse3a = classes.find(c => c.id === 'cls-3-cse-a')?.id;
+    return cse3a || classes[0]?.id || 'cls-3-cse-a';
+  });
   const [remarks, setRemarks] = useState<string>('');
   const [actionSuccess, setActionSuccess] = useState<string | null>(null);
 
   useEffect(() => {
     if (classes.length > 0 && !classes.some(c => c.id === selectedClassId)) {
-      setSelectedClassId(classes[0].id);
+      const cse3a = classes.find(c => c.id === 'cls-3-cse-a')?.id;
+      setSelectedClassId(cse3a || classes[0].id);
     }
   }, [classes, selectedClassId]);
 
@@ -116,15 +133,25 @@ export const SubmissionsReviewPage: React.FC = () => {
   const handleApprove = () => {
     if (!user) return;
     ensureReportExistsBeforeReview();
+    const action = isPrincipal ? 'APPROVE' : 'FORWARD_TO_PRINCIPAL';
+    const defaultNote = isPrincipal
+      ? 'Daily attendance verified and approved by Principal.'
+      : 'Verified by HOD and forwarded to Principal for final approval.';
+
     const res = dbService.reviewDailyReport(
       report.id,
-      'APPROVE',
-      remarks || `Daily attendance verified and approved by ${user.role === 'PRINCIPAL' ? 'Principal' : 'HOD'}.`,
+      action,
+      remarks || defaultNote,
       { id: user.id, name: user.name, role: user.role }
     );
     if (res.success) {
+      setRemarks('');
       setRefreshTick(t => t + 1);
-      setActionSuccess('Attendance report has been officially approved and locked against modifications.');
+      setActionSuccess(
+        isPrincipal
+          ? 'Attendance report has been finally approved by Principal and locked.'
+          : 'Attendance report verified by HOD and moved to Principal for final approval.'
+      );
       setTimeout(() => setActionSuccess(null), 5000);
     }
   };
@@ -227,7 +254,7 @@ export const SubmissionsReviewPage: React.FC = () => {
             <span>Class Coordinator Attendance Approvals</span>
           </h1>
           <p className="text-xs text-gray-500 mt-0.5">
-            Subject Staff → Class Coordinator → <strong>{isPrincipal ? 'Principal / HOD Review' : `${user?.departmentCode} HOD Review & Sign-off`}</strong>
+            Subject Staff → Class Coordinator → <strong>HOD Review</strong> → <strong>{isPrincipal ? 'Principal Final Sign-off (Active)' : 'Principal Final Approval'}</strong>
           </p>
         </div>
 
@@ -284,6 +311,35 @@ export const SubmissionsReviewPage: React.FC = () => {
         </div>
       </div>
 
+      {priorityQueue.length > 0 && (
+        <div className="bg-[#FAF6EC] border border-[#E2DAC7] rounded-2xl p-3 sm:p-4 flex flex-wrap items-center justify-between gap-2.5">
+          <div className="text-xs text-[#1B2A23]">
+            <span className="font-bold">
+              {isPrincipal ? 'Pending Principal Approval Queue:' : 'Pending HOD Review Queue:'}
+            </span>{' '}
+            <span className="text-[#536159]">Select a class report to inspect and action.</span>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            {priorityQueue.map(q => (
+              <button
+                key={q.id}
+                onClick={() => {
+                  setSelectedClassId(q.classId);
+                  setSelectedDate(q.date);
+                }}
+                className={`px-3 py-1.5 rounded-xl text-xs font-semibold border transition ${
+                  q.classId === selectedClassId && q.date === selectedDate
+                    ? 'bg-[#15362B] text-white border-[#15362B]'
+                    : 'bg-white text-[#1B2A23] border-[#DCD4C1] hover:bg-[#EFE9DC]'
+                }`}
+              >
+                {q.className} · {q.date} ({q.status === 'HOD_APPROVED' ? 'From HOD' : 'From CC'})
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
       {actionSuccess && (
         <div className="p-3 sm:p-4 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs flex items-center gap-2.5 animate-in fade-in">
           <CheckCircle2 className="w-5 h-5 text-emerald-600 flex-shrink-0" />
@@ -301,6 +357,8 @@ export const SubmissionsReviewPage: React.FC = () => {
                 className={`px-2.5 py-0.5 rounded text-[11px] font-bold uppercase tracking-wider ${
                   report.status === 'APPROVED'
                     ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                    : report.status === 'HOD_APPROVED'
+                    ? 'bg-indigo-50 text-indigo-700 border border-indigo-200'
                     : report.status === 'RETURNED'
                     ? 'bg-rose-50 text-rose-700 border border-rose-200'
                     : report.status === 'DRAFT'
@@ -308,7 +366,7 @@ export const SubmissionsReviewPage: React.FC = () => {
                     : 'bg-amber-50 text-amber-700 border border-amber-200'
                 }`}
               >
-                {report.status} (Version {report.version})
+                {report.status === 'HOD_APPROVED' ? 'MOVED TO PRINCIPAL' : report.status} (Version {report.version})
               </span>
             </div>
             <p className="text-xs text-gray-500">
@@ -317,7 +375,17 @@ export const SubmissionsReviewPage: React.FC = () => {
                 <span className="text-amber-600 font-semibold ml-1">(Temporary CC)</span>
               )}
               {' • '} Date: <strong className="text-gray-800">{report.date}</strong>
+              {report.hodApprovedBy && (
+                <>
+                  {' • '} HOD Verified: <strong className="text-indigo-700">{report.hodApprovedBy}</strong>
+                </>
+              )}
             </p>
+            {report.hodRemarks && (
+              <p className="text-xs text-indigo-700 bg-indigo-50/70 border border-indigo-100 rounded-lg px-2.5 py-1 inline-block">
+                HOD Note: {report.hodRemarks}
+              </p>
+            )}
           </div>
 
           <div className="flex flex-wrap items-center gap-2 w-full md:w-auto">
@@ -377,13 +445,17 @@ export const SubmissionsReviewPage: React.FC = () => {
           <div className="w-full md:max-w-xl">
             <label className="block text-xs font-bold text-gray-700 mb-1 flex items-center gap-1">
               <MessageSquare className="w-3.5 h-3.5 text-indigo-600" />
-              <span>HOD Remarks / Correction Notes</span>
+              <span>{isPrincipal ? 'Principal Remarks / Final Approval Notes' : 'HOD Remarks / Correction Notes'}</span>
             </label>
             <input
               type="text"
               value={remarks}
               onChange={(e) => setRemarks(e.target.value)}
-              placeholder="e.g. Approved without exceptions / Please verify Period 3 OD count before resubmission."
+              placeholder={
+                isPrincipal
+                  ? 'e.g. Reviewed HOD verification and approved for institutional record.'
+                  : 'e.g. Verified all 6 periods, forwarding to Principal for final sign-off.'
+              }
               className="w-full text-xs border border-gray-300 rounded-lg px-3 py-2 bg-gray-50 focus:bg-white focus:ring-2 focus:ring-indigo-500"
             />
           </div>
@@ -391,17 +463,27 @@ export const SubmissionsReviewPage: React.FC = () => {
           <div className="flex items-center gap-2.5 w-full md:w-auto">
             <button
               onClick={handleReturn}
-              className="flex-1 md:flex-none px-4 py-2.5 rounded-xl border border-rose-200 text-rose-700 bg-rose-50 hover:bg-rose-100 font-semibold text-xs transition flex items-center justify-center gap-1.5"
+              disabled={report.status === 'APPROVED' || (!isPrincipal && report.status === 'HOD_APPROVED')}
+              className="flex-1 md:flex-none px-4 py-2.5 rounded-xl border border-rose-200 text-rose-700 bg-rose-50 hover:bg-rose-100 disabled:opacity-50 font-semibold text-xs transition flex items-center justify-center gap-1.5"
             >
               <RotateCcw className="w-4 h-4" />
-              <span>Return for Correction</span>
+              <span>Return to CC</span>
             </button>
             <button
               onClick={handleApprove}
-              className="flex-1 md:flex-none px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-xs shadow-md hover:shadow-emerald-500/20 transition flex items-center justify-center gap-1.5"
+              disabled={report.status === 'APPROVED' || (!isPrincipal && report.status === 'HOD_APPROVED')}
+              className="flex-1 md:flex-none px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white font-semibold text-xs shadow-md hover:shadow-emerald-500/20 transition flex items-center justify-center gap-1.5"
             >
               <CheckCircle2 className="w-4 h-4" />
-              <span>Approve &amp; Lock Attendance</span>
+              <span>
+                {report.status === 'APPROVED'
+                  ? 'Approved & Locked'
+                  : !isPrincipal && report.status === 'HOD_APPROVED'
+                  ? 'Moved to Principal'
+                  : isPrincipal
+                  ? 'Final Approve & Lock'
+                  : 'Verify & Move to Principal'}
+              </span>
             </button>
           </div>
         </div>

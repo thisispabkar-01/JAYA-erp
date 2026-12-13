@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import {
   dbService,
   getCollegeTodayDate,
@@ -9,6 +10,7 @@ import { Clock } from 'lucide-react';
 
 export const StaffTimetablePage: React.FC = () => {
   const { user } = useAuth();
+  const navigate = useNavigate();
   const today = getCollegeTodayDate();
   const [selectedDate, setSelectedDate] = useState<string>(today);
   const staffId = user?.id || 'staff-01';
@@ -25,94 +27,112 @@ export const StaffTimetablePage: React.FC = () => {
   );
 
   const days = [
-    { num: 1, name: 'Monday' },
-    { num: 2, name: 'Tuesday' },
-    { num: 3, name: 'Wednesday' },
-    { num: 4, name: 'Thursday' },
-    { num: 5, name: 'Friday' },
+    { num: 1, name: 'Mon' },
+    { num: 2, name: 'Tue' },
+    { num: 3, name: 'Wed' },
+    { num: 4, name: 'Thu' },
+    { num: 5, name: 'Fri' },
   ];
 
   const periods = [
-    { num: 1, time: '08:30 - 09:20' },
-    { num: 2, time: '09:20 - 10:10' },
-    { num: 3, time: '10:30 - 11:20' },
-    { num: 4, time: '11:20 - 12:10' },
-    { num: 5, time: '01:00 - 01:50' },
-    { num: 6, time: '01:50 - 02:40' },
+    { num: 1, time: '08:30' },
+    { num: 2, time: '09:20' },
+    { num: 3, time: '10:30' },
+    { num: 4, time: '11:20' },
+    { num: 5, time: '01:00' },
+    { num: 6, time: '01:50' },
   ];
 
+  const openRollCall = (classId: string, subjectId: string, periodNumber: number) => {
+    navigate('/staff/attendance', {
+      state: { classId, subjectId, periodNumber },
+    });
+  };
+
   return (
-    <div className="space-y-6">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+    <div className="space-y-5 max-w-6xl mx-auto">
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
         <div>
-          <h1 className="text-xl font-bold text-gray-900 flex items-center gap-2">
-            <Clock className="w-5 h-5 text-indigo-600" />
-            <span>My Assigned Academic Timetable</span>
+          <h1 className="font-serif-display text-2xl sm:text-3xl font-bold text-[#1B2A23] flex items-center gap-2">
+            <Clock className="w-5 h-5 text-[#1A5E48]" />
+            <span>My Weekly Timetable</span>
           </h1>
-          <p className="text-xs text-gray-500 mt-0.5">
-            Weekly teaching obligations, laboratory sessions, and assigned alternative/substitution periods ({weekDates[1]} to {weekDates[5]}).
+          <p className="text-xs text-[#647068] mt-1">
+            Click any scheduled period to open Roll Call directly ({weekDates[1]} to {weekDates[5]}).
           </p>
         </div>
 
         <div>
-          <label className="block text-[10px] font-bold text-gray-400 uppercase tracking-wider mb-1">
-            Week Of Date
+          <label className="block text-[10px] font-bold text-[#647068] uppercase tracking-wider mb-1">
+            Week Of
           </label>
           <input
             type="date"
             value={selectedDate}
             onChange={(e) => setSelectedDate(e.target.value)}
-            className="text-xs font-semibold border border-gray-300 rounded-xl px-3 py-1.5 bg-white"
+            className="text-xs font-semibold border border-[#DCD4C1] rounded-xl px-3 py-2 bg-white"
           />
         </div>
       </div>
 
       {incomingSubs.length > 0 && (
-        <div className="p-4 rounded-2xl bg-amber-50 border border-amber-200 text-amber-900 text-xs space-y-1.5">
-          <span className="font-bold uppercase tracking-wider text-[10px] text-amber-700">
-            Alternative / Substitution Duty Alert
+        <div className="p-3.5 rounded-2xl bg-[#FAF0D4] border border-[#EBDAA8] text-[#945F00] text-xs space-y-1.5">
+          <span className="font-bold uppercase tracking-wider text-[10px]">
+            Substitution Duty Assigned
           </span>
-          <p className="font-medium">
-            You have {incomingSubs.length} substitution/special assignment(s) scheduled during the week of {weekDates[1]}:
-          </p>
-          <div className="flex flex-wrap gap-2 pt-1">
+          <div className="flex flex-wrap gap-2">
             {incomingSubs.map(ex => (
-              <span
+              <button
                 key={ex.id}
-                className="px-2.5 py-1 rounded-lg bg-white border border-amber-200 text-[11px] font-semibold"
+                type="button"
+                onClick={() =>
+                  openRollCall(
+                    ex.classId,
+                    ex.replacementSubjectId || ex.originalSubjectId,
+                    ex.periodNumber
+                  )
+                }
+                className="px-2.5 py-1 rounded-lg bg-white border border-[#EBDAA8] text-[11px] font-semibold hover:bg-[#FAF7F0]"
               >
-                {ex.date} · P{ex.periodNumber} · {dbService.getClassById(ex.classId)?.name} ({ex.replacementSubjectCode || 'Class'})
-              </span>
+                {ex.date} · P{ex.periodNumber} · {dbService.getClassById(ex.classId)?.name}
+              </button>
             ))}
           </div>
         </div>
       )}
 
-      <div className="bg-white rounded-2xl border border-gray-200 shadow-sm overflow-hidden">
+      <div className="erp-card overflow-hidden">
         <div className="overflow-x-auto w-full">
-          <table className="w-full text-xs border-collapse min-w-[700px]">
+          <table className="w-full text-xs border-collapse lg:table-fixed min-w-[680px] lg:min-w-0">
             <thead>
-              <tr className="bg-gray-100/80 text-gray-700 font-bold border-b border-gray-200">
-                <th className="p-3 text-left w-32 border-r border-gray-200">Day / Date</th>
+              <tr className="bg-[#FCFBF8] text-[#647068] font-bold border-b border-[#E5DFD0]">
+                <th className="p-2.5 text-left w-20 border-r border-[#EFE9DC]">Day</th>
                 {periods.map(p => (
-                  <th key={p.num} className="p-3 text-center border-r border-gray-200 last:border-r-0 min-w-[145px]">
-                    <div>Period {p.num}</div>
-                    <div className="text-[10px] font-normal text-gray-500">{p.time}</div>
+                  <th
+                    key={p.num}
+                    className="p-2 text-center border-r border-[#EFE9DC] last:border-r-0"
+                  >
+                    <div className="text-[#1B2A23]">P{p.num}</div>
+                    <div className="text-[10px] font-normal text-[#647068]">{p.time}</div>
                   </th>
                 ))}
               </tr>
             </thead>
-            <tbody className="divide-y divide-gray-200">
+            <tbody className="divide-y divide-[#EFE9DC]">
               {days.map(d => {
                 const dayDate = weekDates[d.num];
                 return (
-                  <tr key={d.num} className="hover:bg-gray-50/50 transition">
-                    <td className="p-3 font-bold text-gray-900 bg-gray-50/70 border-r border-gray-200">
+                  <tr key={d.num}>
+                    <td className="p-2.5 font-bold text-[#1B2A23] bg-[#FCFBF8] border-r border-[#EFE9DC]">
                       <div>{d.name}</div>
-                      <div className="text-[10px] font-mono font-normal text-gray-500">{dayDate}</div>
+                      <div className="text-[10px] font-mono font-normal text-[#647068]">
+                        {dayDate.slice(5)}
+                      </div>
                     </td>
                     {periods.map(p => {
-                      const ownSlot = timetable.find(t => t.dayOfWeek === d.num && t.periodNumber === p.num);
+                      const ownSlot = timetable.find(
+                        t => t.dayOfWeek === d.num && t.periodNumber === p.num
+                      );
                       const incomingSub = staffExceptions.find(
                         e =>
                           e.date === dayDate &&
@@ -133,61 +153,59 @@ export const StaffTimetablePage: React.FC = () => {
                       return (
                         <td
                           key={p.num}
-                          className={`p-2.5 border-r border-gray-200 last:border-r-0 ${
-                            incomingSub
-                              ? 'bg-amber-50/80'
-                              : outgoingEx
-                              ? 'bg-gray-50/90'
-                              : ''
+                          className={`p-2 border-r border-[#EFE9DC] last:border-r-0 align-top ${
+                            incomingSub ? 'bg-[#FAF0D4]/60' : outgoingEx ? 'bg-[#EFE9DC]/50' : ''
                           }`}
                         >
                           {incomingSub ? (
-                            <div className="space-y-1">
-                              <div className="flex items-center justify-between gap-1">
-                                <span className="px-1.5 py-0.5 rounded bg-amber-200 text-amber-900 font-bold text-[9px] uppercase">
-                                  {incomingSub.changeType === 'SPECIAL_CLASS' ? 'Special' : 'Sub Duty'}
-                                </span>
-                                <span className="font-mono text-[10px] text-amber-800">
-                                  {incomingSub.roomNumber || 'LH'}
-                                </span>
-                              </div>
-                              <span className="font-bold text-indigo-700 font-mono block">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                openRollCall(
+                                  incomingSub.classId,
+                                  incomingSub.replacementSubjectId || incomingSub.originalSubjectId,
+                                  p.num
+                                )
+                              }
+                              className="w-full text-left space-y-1 p-1.5 rounded-lg hover:bg-white/80 transition"
+                            >
+                              <span className="px-1.5 py-0.5 rounded bg-[#E5A93C] text-[#1B2A23] font-bold text-[9px] uppercase">
+                                Sub Duty
+                              </span>
+                              <span className="font-bold text-[#1A5E48] font-mono block text-[11px]">
                                 {incomingSub.replacementSubjectCode || 'SUB'}
                               </span>
-                              <p className="font-medium text-gray-900 truncate text-[11px]">
-                                {incomingSub.replacementSubjectName || incomingSub.reason}
-                              </p>
-                              <div className="text-[10px] text-amber-900 font-semibold truncate">
+                              <span className="text-[10px] text-[#1B2A23] font-semibold block truncate">
                                 {dbService.getClassById(incomingSub.classId)?.name}
-                              </div>
-                            </div>
+                              </span>
+                            </button>
                           ) : ownSlot ? (
-                            <div className="space-y-1">
-                              <span className={`font-bold font-mono block ${outgoingEx ? 'text-gray-400 line-through' : 'text-indigo-700'}`}>
+                            <button
+                              type="button"
+                              disabled={Boolean(outgoingEx)}
+                              onClick={() =>
+                                openRollCall(ownSlot.classId, ownSlot.subjectId, p.num)
+                              }
+                              className="w-full text-left space-y-0.5 p-1.5 rounded-lg hover:bg-[#DCF0E6]/60 disabled:opacity-60 transition"
+                            >
+                              <span
+                                className={`font-bold font-mono block text-[11px] ${
+                                  outgoingEx ? 'text-[#647068] line-through' : 'text-[#1A5E48]'
+                                }`}
+                              >
                                 {ownSlot.subjectCode}
                               </span>
-                              <p className={`font-medium truncate text-[11px] ${outgoingEx ? 'text-gray-400' : 'text-gray-900'}`}>
+                              <p className="font-medium truncate text-[11px] text-[#1B2A23]">
                                 {ownSlot.subjectName}
                               </p>
-                              <div className="flex items-center justify-between text-[10px] text-gray-500">
+                              <div className="flex items-center justify-between text-[10px] text-[#647068]">
                                 <span>{dbService.getClassById(ownSlot.classId)?.name}</span>
                                 <span className="font-mono">{ownSlot.roomNumber}</span>
                               </div>
-                              {outgoingEx && (
-                                <div className={`px-1.5 py-0.5 rounded text-[9px] font-bold ${
-                                  outgoingEx.changeType === 'CANCELLED_CLASS'
-                                    ? 'bg-rose-100 text-rose-800'
-                                    : 'bg-gray-200 text-gray-700'
-                                }`}>
-                                  {outgoingEx.changeType === 'CANCELLED_CLASS'
-                                    ? 'Cancelled'
-                                    : `Covered by ${outgoingEx.replacementStaffName}`}
-                                </div>
-                              )}
-                            </div>
+                            </button>
                           ) : (
-                            <div className="text-center py-3 text-gray-300 italic text-[11px]">
-                              Free
+                            <div className="text-center py-3 text-[#C2B9A5] italic text-[11px]">
+                              —
                             </div>
                           )}
                         </td>

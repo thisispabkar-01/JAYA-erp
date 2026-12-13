@@ -13,6 +13,7 @@ export type SubmissionStatus =
   | 'DRAFT' 
   | 'SUBMITTED' 
   | 'UNDER_REVIEW' 
+  | 'HOD_APPROVED'
   | 'APPROVED' 
   | 'RETURNED';
 
@@ -263,6 +264,9 @@ export interface ClassDailyReport {
     odCount: number;
   }[];
   hodRemarks?: string;
+  hodApprovedBy?: string;
+  hodApprovedAt?: string;
+  principalRemarks?: string;
   submittedAt?: string;
   approvedAt?: string;
   reviewedBy?: string;

@@ -1,8 +1,7 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
-import { dbService } from '../../services/db';
-import { AlertCircle, CheckSquare, X, CheckCircle2, Users } from 'lucide-react';
+import { AlertCircle, CheckSquare, X, CheckCircle2, Eye, EyeOff } from 'lucide-react';
 
 export const LoginPage: React.FC = () => {
   const { login, isLoading } = useAuth();
@@ -10,17 +9,16 @@ export const LoginPage: React.FC = () => {
 
   const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [modalMode, setModalMode] = useState<'NONE' | 'FORGOT' | 'ACCESS' | 'DIRECTORY'>('NONE');
+  const [modalMode, setModalMode] = useState<'NONE' | 'FORGOT' | 'ACCESS'>('NONE');
   const [modalSubmitted, setModalSubmitted] = useState(false);
-
-  const hodAccounts = dbService.getStaff().filter(s => s.isHOD);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
     if (!identifier.trim()) {
-      setError('Please enter your Principal ID, HOD ID, Staff ID, Register Number, or Email.');
+      setError('Please enter your Staff ID, Register Number, or Email.');
       return;
     }
 
@@ -40,11 +38,11 @@ export const LoginPage: React.FC = () => {
 
   return (
     <div className="min-h-screen bg-[#FAF7F0] text-[#1B2A23] grid grid-cols-1 lg:grid-cols-2 w-full">
-      {/* LEFT CHALKBOARD PANEL */}
-      <div className="bg-[#EFE9DC] p-6 sm:p-10 lg:p-14 flex items-center justify-center border-b lg:border-b-0 lg:border-r border-[#E2DAC7]">
+      {/* LEFT CHALKBOARD PANEL (Desktop only so mobile/tablet shows Sign In immediately above the fold) */}
+      <div className="hidden lg:flex lg:order-1 bg-[#EFE9DC] p-10 lg:p-14 items-center justify-center border-r border-[#E2DAC7]">
         <div className="w-full max-w-lg">
           <div className="bg-[#15362B] rounded-lg border-[10px] border-[#7C502B] shadow-xl relative overflow-hidden">
-            <div className="p-7 sm:p-10 text-[#F4EFE4] space-y-6">
+            <div className="p-8 sm:p-10 text-[#F4EFE4] space-y-6">
               <div>
                 <h2 className="font-serif-display italic text-3xl sm:text-4xl font-semibold tracking-tight text-[#FAF6EC]">
                   Morning, staff room!
@@ -59,11 +57,11 @@ export const LoginPage: React.FC = () => {
                 </svg>
               </div>
 
-              <p className="font-serif-display italic text-base sm:text-lg text-[#C9D6CE]">
+              <p className="font-serif-display italic text-lg text-[#C9D6CE]">
                 Today on the list:
               </p>
 
-              <ul className="space-y-4 font-serif-display italic text-lg sm:text-xl text-[#F7F3E9]">
+              <ul className="space-y-4 font-serif-display italic text-xl text-[#F7F3E9]">
                 <li className="flex items-start gap-3">
                   <CheckSquare className="w-5 h-5 mt-1 text-[#C9D6CE] flex-shrink-0" />
                   <span>Take today&apos;s attendance</span>
@@ -78,8 +76,8 @@ export const LoginPage: React.FC = () => {
                 </li>
               </ul>
 
-              <div className="pt-8 sm:pt-12">
-                <p className="font-serif-display italic text-sm sm:text-base text-[#C4D2CA]">
+              <div className="pt-10">
+                <p className="font-serif-display italic text-base text-[#C4D2CA]">
                   Sign in on the right to get started.
                 </p>
               </div>
@@ -94,7 +92,7 @@ export const LoginPage: React.FC = () => {
       </div>
 
       {/* RIGHT SIGN-IN PANEL */}
-      <div className="flex flex-col justify-center px-6 py-10 sm:px-12 lg:px-20 bg-[#FAF7F0]">
+      <div className="order-1 lg:order-2 flex flex-col justify-center px-5 py-8 sm:px-12 lg:px-20 bg-[#FAF7F0]">
         <div className="w-full max-w-md mx-auto space-y-6">
           {/* Official Jaya Engineering College Crest & Title */}
           <div className="flex items-center gap-3.5">
@@ -137,9 +135,10 @@ export const LoginPage: React.FC = () => {
               <input
                 type="text"
                 required
+                autoFocus
                 value={identifier}
                 onChange={(e) => setIdentifier(e.target.value)}
-                placeholder="e.g. PRIN001, HOD001, HOD_IT, STAFF001, or 110824104031"
+                placeholder="e.g. HOD001, STAFF001, or 110824104031"
                 className="w-full px-3.5 py-2.5 text-sm bg-white border border-[#DCD4C1] rounded-xl text-[#1B2A23] placeholder:text-[#98A19B] focus:outline-none focus:border-[#1A5E48]"
               />
             </div>
@@ -148,13 +147,23 @@ export const LoginPage: React.FC = () => {
               <label className="block text-xs font-semibold text-[#1B2A23] mb-1.5">
                 Password
               </label>
-              <input
-                type="password"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder="Your password"
-                className="w-full px-3.5 py-2.5 text-sm bg-white border border-[#DCD4C1] rounded-xl text-[#1B2A23] placeholder:text-[#98A19B] focus:outline-none focus:border-[#1A5E48]"
-              />
+              <div className="relative">
+                <input
+                  type={showPassword ? 'text' : 'password'}
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder="Your password"
+                  className="w-full px-3.5 pr-10 py-2.5 text-sm bg-white border border-[#DCD4C1] rounded-xl text-[#1B2A23] placeholder:text-[#98A19B] focus:outline-none focus:border-[#1A5E48]"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword(p => !p)}
+                  className="absolute right-3 top-1/2 -translate-y-1/2 text-[#647068] hover:text-[#1B2A23]"
+                  aria-label={showPassword ? 'Hide password' : 'Show password'}
+                >
+                  {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                </button>
+              </div>
               <p className="mt-2 text-xs text-[#647068]">
                 Forgot password?{' '}
                 <button
@@ -179,44 +188,30 @@ export const LoginPage: React.FC = () => {
             </button>
           </form>
 
-          <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[#647068]">
-            <span>
-              New here?{' '}
-              <button
-                type="button"
-                onClick={() => {
-                  setModalSubmitted(false);
-                  setModalMode('ACCESS');
-                }}
-                className="text-[#1A5E48] font-semibold underline underline-offset-2 hover:text-[#134A38]"
-              >
-                Ask for access
-              </button>
-            </span>
-
+          <p className="text-xs text-[#647068]">
+            New here?{' '}
             <button
               type="button"
-              onClick={() => setModalMode('DIRECTORY')}
-              className="inline-flex items-center gap-1.5 text-[#1A5E48] font-semibold hover:text-[#134A38] underline underline-offset-2"
+              onClick={() => {
+                setModalSubmitted(false);
+                setModalMode('ACCESS');
+              }}
+              className="text-[#1A5E48] font-semibold underline underline-offset-2 hover:text-[#134A38]"
             >
-              <Users className="w-3.5 h-3.5" />
-              <span>Principal &amp; HOD login IDs</span>
-            </button>
-          </div>
+              Ask for access
+            </button>{' '}
+            and your HOD will approve it.
+          </p>
         </div>
       </div>
 
-      {/* FORGOT PASSWORD / ASK FOR ACCESS / DIRECTORY MODAL */}
+      {/* FORGOT PASSWORD / ASK FOR ACCESS MODAL */}
       {modalMode !== 'NONE' && (
         <div className="fixed inset-0 bg-black/40 backdrop-blur-xs flex items-center justify-center p-4 z-50">
-          <div className={`bg-[#FAF7F0] border border-[#E5DFD0] rounded-2xl ${modalMode === 'DIRECTORY' ? 'max-w-2xl' : 'max-w-md'} w-full max-h-[85vh] overflow-y-auto p-6 shadow-2xl space-y-4`}>
+          <div className="bg-[#FAF7F0] border border-[#E5DFD0] rounded-2xl max-w-md w-full p-6 shadow-2xl space-y-4">
             <div className="flex items-center justify-between">
               <h3 className="font-serif-display text-xl font-bold text-[#1B2A23]">
-                {modalMode === 'FORGOT'
-                  ? 'Reset password'
-                  : modalMode === 'DIRECTORY'
-                  ? 'Principal & Department HOD Profiles'
-                  : 'Ask for access'}
+                {modalMode === 'FORGOT' ? 'Reset password' : 'Ask for access'}
               </h3>
               <button
                 type="button"
@@ -227,63 +222,7 @@ export const LoginPage: React.FC = () => {
               </button>
             </div>
 
-            {modalMode === 'DIRECTORY' ? (
-              <div className="space-y-4 text-xs">
-                <div className="p-3.5 rounded-xl bg-[#DCF0E6] border border-[#BBDCCB] flex items-center justify-between gap-3">
-                  <div>
-                    <span className="text-[10px] font-bold uppercase tracking-wider text-[#1A5E48]">
-                      College Principal (All Departments Access)
-                    </span>
-                    <p className="font-bold text-sm text-[#1B2A23]">Dr. R. Natarajan</p>
-                    <p className="font-mono text-[#536159]">ID: PRIN001 · principal@college.edu</p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setIdentifier('PRIN001');
-                      setModalMode('NONE');
-                    }}
-                    className="px-3 py-1.5 rounded-lg bg-[#1A5E48] text-white font-semibold hover:bg-[#134A38]"
-                  >
-                    Use ID
-                  </button>
-                </div>
-
-                <div>
-                  <p className="font-bold text-[#1B2A23] mb-2">
-                    Department HOD Profiles ({hodAccounts.length} Departments — scoped to own dept)
-                  </p>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-72 overflow-y-auto pr-1">
-                    {hodAccounts.map(h => (
-                      <div
-                        key={h.id}
-                        className="p-2.5 rounded-xl bg-white border border-[#E5DFD0] flex items-center justify-between gap-2"
-                      >
-                        <div className="min-w-0">
-                          <span className="inline-block px-1.5 py-0.5 rounded bg-[#EFE9DC] text-[#15362B] font-bold text-[10px] mr-1.5">
-                            {h.departmentCode}
-                          </span>
-                          <span className="font-bold text-[#1B2A23] truncate">{h.name}</span>
-                          <p className="font-mono text-[11px] text-[#647068] truncate">
-                            {h.staffId} · {h.email}
-                          </p>
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setIdentifier(h.staffId);
-                            setModalMode('NONE');
-                          }}
-                          className="px-2.5 py-1 rounded-lg border border-[#DCD4C1] bg-[#FAF7F0] hover:bg-[#EFE9DC] font-semibold text-[#1B2A23] flex-shrink-0"
-                        >
-                          Select
-                        </button>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              </div>
-            ) : modalSubmitted ? (
+            {modalSubmitted ? (
               <div className="p-4 rounded-xl bg-[#DCF0E6] border border-[#BBDCCB] text-[#1A5E48] text-xs flex items-start gap-2.5">
                 <CheckCircle2 className="w-4 h-4 mt-0.5 flex-shrink-0" />
                 <div>

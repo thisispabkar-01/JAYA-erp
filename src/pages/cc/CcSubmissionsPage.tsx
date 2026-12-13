@@ -1,8 +1,11 @@
 import React, { useState } from 'react';
 import { dbService } from '../../services/db';
 import { useAuth } from '../../context/AuthContext';
-import { ShieldCheck, CheckCircle2 } from 'lucide-react';
+import { CheckCircle2, Download, Printer } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
+import * as XLSX from 'xlsx';
+import jsPDF from 'jspdf';
+import autoTable from 'jspdf-autotable';
 
 export const CcSubmissionsPage: React.FC = () => {
   const { user } = useAuth();
@@ -12,6 +15,7 @@ export const CcSubmissionsPage: React.FC = () => {
 
   const targetClassId = user?.activeCcClassId || user?.ccClassIds?.[0] || 'cls-3-cse-a';
   const targetClass = dbService.getClassById(targetClassId);
+  const students = dbService.getStudents(targetClassId);
   const reports = dbService.getAllDailyReports().filter(r => r.classId === targetClassId);
   const studentLeaves = dbService.getStudentLeaves(undefined, targetClassId);
 
@@ -32,175 +36,227 @@ export const CcSubmissionsPage: React.FC = () => {
     }
   };
 
+  const handleExportExcel = () => {
+    const data = students.map((s, idx) => {
+      const stStats = dbService.getStudentAttendanceStats(s.id);
+      return {
+        'S.No': idx + 1,
+        'Registration Number': s.regNo,
+        'Student Name': s.name,
+        Class: targetClass?.name,
+        Conducted: stStats.totalConducted,
+        Attended: stStats.totalAttended,
+        Absent: stStats.totalAbsent,
+        'Attendance %': `${stStats.overallPercentage}%`,
+      };
+    });
+
+    const ws = XLSX.utils.json_to_sheet(data);
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, 'Attendance Summary');
+    XLSX.writeFile(wb, `${targetClass?.name}_Report.xlsx`);
+  };
+
+  const handleExportPDF = () => {
+    const doc = new jsPDF('portrait');
+    doc.setFontSize(14);
+    doc.text('JAYA ENGINEERING COLLEGE', 105, 16, { align: 'center' });
+    doc.setFontSize(10);
+    doc.text(`${targetClass?.name || 'Class'} · Class Coordinator Attendance Report`, 105, 22, {
+      align: 'center',
+    });
+
+    const rows = students.map((st, i) => {
+      const stStats = dbService.getStudentAttendanceStats(st.id);
+      return [
+        i + 1,
+        st.regNo,
+        st.name,
+        String(stStats.totalConducted),
+        String(stStats.totalAttended),
+        String(stStats.totalAbsent),
+        `${stStats.overallPercentage}%`,
+      ];
+    });
+
+    autoTable(doc, {
+      startY: 30,
+      head: [['#', 'Register No', 'Name', 'Conducted', 'Attended', 'Absent', '%']],
+      body: rows,
+      theme: 'grid',
+      styles: { fontSize: 8 },
+      headStyles: { fillColor: [21, 54, 43] },
+    });
+
+    doc.save(`${targetClass?.name}_Official_Report.pdf`);
+  };
+
   return (
-    <div className="space-y-6" key={refreshTick}>
-      <div>
-        <h1 className="text-xl font-bold text-gray-900 flex items-center gap-2">
-          <ShieldCheck className="w-5 h-5 text-indigo-600" />
-          <span>HOD Submission &amp; Approval Tracker</span>
-        </h1>
-        <p className="text-xs text-gray-500 mt-0.5">
-          Follow the lifecycle of your daily consolidated attendance submissions and review student Leave/OD requests.
-        </p>
+    <div className="space-y-6 max-w-6xl mx-auto" key={refreshTick}>
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+        <div>
+          <h1 className="font-serif-display text-2xl sm:text-3xl font-bold text-[#1B2A23]">
+            Leaves &amp; Exports · {targetClass?.name}
+          </h1>
+          <p className="text-xs text-[#647068] mt-1">
+            Approve student Leave/OD requests, review HOD submissions, and export registers.
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            onClick={handleExportExcel}
+            className="px-3.5 py-2 rounded-xl bg-white border border-[#DCD4C1] hover:bg-[#EFE9DC] text-[#1B2A23] font-semibold text-xs transition inline-flex items-center gap-1.5"
+          >
+            <Download className="w-3.5 h-3.5" />
+            <span>Excel</span>
+          </button>
+          <button
+            onClick={handleExportPDF}
+            className="px-3.5 py-2 rounded-xl bg-[#1A5E48] hover:bg-[#134A38] text-white font-semibold text-xs transition inline-flex items-center gap-1.5"
+          >
+            <Printer className="w-3.5 h-3.5" />
+            <span>Official PDF</span>
+          </button>
+        </div>
       </div>
 
       {actionMsg && (
-        <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs flex items-center gap-2">
-          <CheckCircle2 className="w-4 h-4 text-emerald-600 flex-shrink-0" />
-          <span>{actionMsg}</span>
+        <div className="p-3.5 rounded-xl bg-[#DCF0E6] border border-[#BBDCCB] text-[#1A5E48] text-xs flex items-center gap-2">
+          <CheckCircle2 className="w-4 h-4 flex-shrink-0" />
+          <span className="font-medium">{actionMsg}</span>
         </div>
       )}
 
-      <div className="bg-white rounded-2xl border border-gray-200 shadow-sm overflow-hidden">
-        <div className="p-4 border-b border-gray-200 bg-gray-50/50 flex items-center justify-between">
-          <h3 className="text-sm font-bold text-gray-900">Submission History for {targetClass?.name}</h3>
-          <button
-            onClick={() => navigate('/cc/consolidation')}
-            className="px-3 py-1.5 bg-indigo-600 text-white font-semibold text-xs rounded-lg hover:bg-indigo-700 transition"
-          >
-            New Submission
-          </button>
-        </div>
-
-        <div className="overflow-x-auto">
-          <table className="w-full text-xs text-left">
-            <thead className="bg-gray-50 text-gray-600 uppercase tracking-wider font-semibold border-b border-gray-200">
-              <tr>
-                <th className="py-2.5 px-4">Date</th>
-                <th className="py-2.5 px-4">Version</th>
-                <th className="py-2.5 px-4">Periods Consolidated</th>
-                <th className="py-2.5 px-4">HOD Remarks</th>
-                <th className="py-2.5 px-4 text-right">Approval Status</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-gray-100">
-              {reports.length === 0 ? (
-                <tr>
-                  <td colSpan={5} className="py-8 text-center text-gray-400">
-                    No submissions recorded yet. Open Consolidation to submit today&apos;s attendance.
-                  </td>
-                </tr>
-              ) : (
-                reports.map(r => (
-                  <tr key={r.id} className="hover:bg-gray-50/70 transition">
-                    <td className="py-3 px-4 font-mono font-bold text-gray-900">{r.date}</td>
-                    <td className="py-3 px-4 font-mono text-gray-600">v{r.version}</td>
-                    <td className="py-3 px-4 font-mono text-emerald-600 font-bold">
-                      {r.submittedPeriods} / 6 Periods
-                    </td>
-                    <td className="py-3 px-4 text-gray-600 italic">{r.hodRemarks || 'Pending review'}</td>
-                    <td className="py-3 px-4 text-right">
-                      <span
-                        className={`px-2.5 py-1 rounded-lg text-xs font-bold uppercase tracking-wider ${
-                          r.status === 'APPROVED'
-                            ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                            : r.status === 'RETURNED'
-                            ? 'bg-rose-50 text-rose-700 border border-rose-200'
-                            : 'bg-sky-50 text-sky-700 border border-sky-200'
-                        }`}
-                      >
-                        {r.status}
-                      </span>
-                    </td>
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </table>
-        </div>
-      </div>
-
-      {/* Student Leave & OD Requests for CC Class */}
-      <div className="bg-white rounded-2xl border border-gray-200 shadow-sm overflow-hidden">
-        <div className="p-4 border-b border-gray-200 bg-gray-50/50 flex items-center justify-between">
-          <h3 className="text-sm font-bold text-gray-900">
-            Student Leave &amp; On-Duty (OD) Requests • {targetClass?.name}
-          </h3>
-          <span className="text-xs font-semibold px-2.5 py-1 bg-gray-100 text-gray-700 rounded-lg">
-            {studentLeaves.length} Request(s)
+      {/* Priority #1: Student Leave & OD Approvals (responsive card rows — zero clipped buttons) */}
+      <div className="erp-card overflow-hidden">
+        <div className="p-4 border-b border-[#EFE9DC] bg-[#FCFBF8] flex items-center justify-between">
+          <h2 className="font-serif-display text-base font-bold text-[#1B2A23]">
+            Student Leave &amp; On-Duty Requests
+          </h2>
+          <span className="px-2.5 py-0.5 rounded-full bg-[#FAF0D4] text-[#945F00] text-[11px] font-bold">
+            {studentLeaves.filter(r => r.status === 'PENDING').length} pending
           </span>
         </div>
 
-        <div className="overflow-x-auto">
-          <table className="w-full text-xs text-left">
-            <thead className="bg-gray-50 text-gray-600 uppercase tracking-wider font-semibold border-b border-gray-200">
-              <tr>
-                <th className="py-2.5 px-4">Student</th>
-                <th className="py-2.5 px-4">Type</th>
-                <th className="py-2.5 px-4">Dates</th>
-                <th className="py-2.5 px-4">Reason</th>
-                <th className="py-2.5 px-4">Status</th>
-                <th className="py-2.5 px-4 text-right">Action</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-gray-100">
-              {studentLeaves.length === 0 ? (
-                <tr>
-                  <td colSpan={6} className="py-8 text-center text-gray-400">
-                    No student leave or OD requests for {targetClass?.name}.
-                  </td>
-                </tr>
-              ) : (
-                studentLeaves.map(req => (
-                  <tr key={req.id} className="hover:bg-gray-50/70 transition">
-                    <td className="py-3 px-4">
-                      <p className="font-bold text-gray-900">{req.studentName}</p>
-                      <p className="text-[10px] font-mono text-gray-500">{req.regNo}</p>
-                    </td>
-                    <td className="py-3 px-4">
-                      <span
-                        className={`px-2 py-0.5 rounded text-[10px] font-bold ${
-                          req.leaveType === 'ON_DUTY'
-                            ? 'bg-sky-50 text-sky-700 border border-sky-200'
-                            : 'bg-purple-50 text-purple-700 border border-purple-200'
-                        }`}
+        {studentLeaves.length === 0 ? (
+          <div className="p-8 text-center text-xs text-[#647068]">
+            No student leave or OD requests for {targetClass?.name}.
+          </div>
+        ) : (
+          <div className="divide-y divide-[#EFE9DC]">
+            {studentLeaves.map(req => (
+              <div
+                key={req.id}
+                className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs"
+              >
+                <div className="space-y-1 min-w-0">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-bold text-sm text-[#1B2A23]">{req.studentName}</span>
+                    <span className="font-mono text-[11px] text-[#647068]">{req.regNo}</span>
+                    <span
+                      className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                        req.leaveType === 'ON_DUTY'
+                          ? 'bg-[#FAF0D4] text-[#945F00]'
+                          : 'bg-[#EFE9DC] text-[#536159]'
+                      }`}
+                    >
+                      {req.leaveType}
+                    </span>
+                  </div>
+                  <p className="text-[#536159]">
+                    <span className="font-mono font-semibold text-[#1B2A23]">
+                      {req.startDate} → {req.endDate}
+                    </span>{' '}
+                    · {req.reason}
+                  </p>
+                </div>
+
+                <div className="flex items-center gap-2 flex-shrink-0">
+                  {req.status === 'PENDING' ? (
+                    <>
+                      <button
+                        onClick={() => handleReviewStudentLeave(req.id, 'REJECTED')}
+                        className="px-3.5 py-1.5 rounded-xl border border-[#EBC0BC] bg-[#F9E4E2] text-[#9E2A2B] hover:bg-[#F3D1CE] font-semibold"
                       >
-                        {req.leaveType}
-                      </span>
-                    </td>
-                    <td className="py-3 px-4 font-mono text-gray-700">
-                      {req.startDate} to {req.endDate}
-                    </td>
-                    <td className="py-3 px-4 text-gray-600 max-w-xs truncate">{req.reason}</td>
-                    <td className="py-3 px-4">
-                      <span
-                        className={`px-2 py-0.5 rounded text-[10px] font-bold ${
-                          req.status === 'APPROVED'
-                            ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                            : req.status === 'REJECTED'
-                            ? 'bg-rose-50 text-rose-700 border border-rose-200'
-                            : 'bg-amber-50 text-amber-700 border border-amber-200'
-                        }`}
+                        Reject
+                      </button>
+                      <button
+                        onClick={() => handleReviewStudentLeave(req.id, 'APPROVED')}
+                        className="px-3.5 py-1.5 rounded-xl bg-[#1A5E48] hover:bg-[#134A38] text-white font-semibold"
                       >
-                        {req.status}
-                      </span>
-                    </td>
-                    <td className="py-3 px-4 text-right">
-                      {req.status === 'PENDING' ? (
-                        <div className="flex items-center justify-end gap-1.5">
-                          <button
-                            onClick={() => handleReviewStudentLeave(req.id, 'REJECTED')}
-                            className="px-2 py-1 rounded bg-rose-50 text-rose-700 hover:bg-rose-100 font-semibold text-[11px]"
-                          >
-                            Reject
-                          </button>
-                          <button
-                            onClick={() => handleReviewStudentLeave(req.id, 'APPROVED')}
-                            className="px-2.5 py-1 rounded bg-emerald-600 text-white hover:bg-emerald-700 font-semibold text-[11px]"
-                          >
-                            Approve
-                          </button>
-                        </div>
-                      ) : (
-                        <span className="text-[11px] text-gray-400">Reviewed</span>
-                      )}
-                    </td>
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </table>
+                        Approve
+                      </button>
+                    </>
+                  ) : (
+                    <span
+                      className={`px-3 py-1 rounded-full text-[11px] font-bold ${
+                        req.status === 'APPROVED'
+                          ? 'bg-[#DCF0E6] text-[#1A5E48]'
+                          : 'bg-[#F9E4E2] text-[#9E2A2B]'
+                      }`}
+                    >
+                      {req.status}
+                    </span>
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {/* Priority #2: HOD Submission History */}
+      <div className="erp-card overflow-hidden">
+        <div className="p-4 border-b border-[#EFE9DC] bg-[#FCFBF8] flex items-center justify-between">
+          <h2 className="font-serif-display text-base font-bold text-[#1B2A23]">
+            HOD Daily Submission History
+          </h2>
+          <button
+            onClick={() => navigate('/cc/consolidation')}
+            className="text-xs font-semibold text-[#1A5E48] hover:underline"
+          >
+            Back to Daily Desk →
+          </button>
         </div>
+
+        {reports.length === 0 ? (
+          <div className="p-8 text-center text-xs text-[#647068]">
+            No reports submitted to HOD yet.
+          </div>
+        ) : (
+          <div className="divide-y divide-[#EFE9DC]">
+            {reports.map(r => (
+              <div
+                key={r.id}
+                className="p-4 flex flex-wrap items-center justify-between gap-3 text-xs"
+              >
+                <div>
+                  <p className="font-mono font-bold text-[#1B2A23]">
+                    {r.date} · v{r.version}
+                  </p>
+                  <p className="text-[#647068]">
+                    {r.submittedPeriods} / 6 periods ·{' '}
+                    {r.principalRemarks || r.hodRemarks || 'Awaiting review'}
+                  </p>
+                </div>
+                <span
+                  className={`px-3 py-1 rounded-full text-[11px] font-bold ${
+                    r.status === 'APPROVED'
+                      ? 'bg-[#DCF0E6] text-[#1A5E48]'
+                      : r.status === 'HOD_APPROVED'
+                      ? 'bg-[#E5EAFA] text-[#28449E]'
+                      : r.status === 'RETURNED'
+                      ? 'bg-[#F9E4E2] text-[#9E2A2B]'
+                      : 'bg-[#FAF0D4] text-[#945F00]'
+                  }`}
+                >
+                  {r.status === 'HOD_APPROVED' ? 'Moved to Principal' : r.status}
+                </span>
+              </div>
+            ))}
+          </div>
+        )}
       </div>
     </div>
   );
